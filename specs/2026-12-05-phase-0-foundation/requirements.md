@@ -59,6 +59,8 @@ secrets never in the repo), `specs/tech-stack.md` (Python 3.12, `requests` + `Py
 | D9 | Pinned exact versions (`==`) in `requirements.txt`; `pytest` in `requirements-dev.txt`. | Reproducible runs on GitHub runners. |
 | D10 | Entry point is `python -m slt_alert.main`. | Works without install or path hacks. |
 | D11 | Env loading lives in `main.py` (a function such as `load_env(path) -> dict` + `require(names, env) -> list[str]` missing). | Architecture: `main.py` owns wiring and config/env. Kept as plain functions so tests need no subprocess. |
+| D12 | Local venv created with `uv venv` + `uv pip install -r requirements-dev.txt` (the machine's Python has no `venv`/`pip`). Any tool that installs `requirements-dev.txt` works; nothing depends on `uv`. | Found during 1.7. |
+| D13 | Messages are plain text (no Telegram `parse_mode`); % used is rounded down; status emoji bands are fixed. Details in `specs/message-formats.md`. | Found during 0.3. No `config.yaml` keys changed. |
 
 ## `config.yaml` defaults
 
