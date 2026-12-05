@@ -1,0 +1,8 @@
+# Secrets and runtime state: never commit
+.env
+state.json
+
+# Python
+__pycache__/
+.pytest_cache/
+.venv/

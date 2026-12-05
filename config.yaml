@@ -1,0 +1,26 @@
+# SLT usage alert: settings. Secrets do NOT go here (see .env.example).
+
+# All times below are local times in this timezone.
+timezone: Asia/Colombo
+
+thresholds:
+  # % used at which an alert fires, once per billing cycle per bucket.
+  default: [50, 75, 90, 100]
+  # Override the list for a single bucket, e.g. addons: [90, 100]
+  per_bucket: {}
+
+summary:
+  # Morning summary is sent on the first run at or after this time.
+  after: "07:00"
+
+night:
+  # Night-data window; the "night data available" message is sent once inside it.
+  start: "00:00"
+  end: "07:00"
+
+health:
+  # Send one health alert when MySLT has not been read successfully for this long.
+  alert_after_hours: 24
+
+# Buckets to track and report, in display order.
+buckets: [main, night, extra_gb, addons, bonus]
