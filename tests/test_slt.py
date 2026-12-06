@@ -1,0 +1,144 @@
+import pytest
+import requests
+
+from slt_alert import slt
+
+USER = "someone@example.com"
+PASSWORD = "pa55-word-never-shown"
+CLIENT_ID = "client-123"
+SUBSCRIBER = "94112345678"
+
+GATEWAY_500 = {"httpCode": "500", "httpMessage": "URL Open error",
+               "moreInformation": "Could not connect to endpoint"}
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, body=None, text=None):
+        self.status_code = status_code
+        self._body = body
+        self.text = text if text is not None else ("" if body is None else repr(body))
+
+    def json(self):
+        if self._body is None:
+            raise ValueError("not JSON")
+        return self._body
+
+
+class FakeSession:
+    """Returns (or raises) queued outcomes in order and records every call."""
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = []
+
+    def request(self, method, url, **kwargs):
+        self.calls.append({"method": method, "url": url, **kwargs})
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+class Sleeps(list):
+    def __call__(self, seconds):
+        self.append(seconds)
+
+
+def ok_login(token="tok-abc"):
+    return FakeResponse(200, {"accessToken": token, "refreshToken": "r", "user_id": None, "name": None})
+
+
+def do_login(session, sleep=None):
+    return slt.login(session, CLIENT_ID, USER, PASSWORD, sleep=Sleeps() if sleep is None else sleep)
+
+
+# --- login ----------------------------------------------------------------
+
+def test_login_success_request_shape():
+    session = FakeSession(ok_login())
+    assert do_login(session) == "tok-abc"
+    (call,) = session.calls
+    assert call["method"] == "POST"
+    assert call["url"] == "https://omniscapp.slt.lk/slt/ext/api/Account/Login"
+    assert call["data"] == {"username": USER, "password": PASSWORD, "channelID": "WEB"}
+    assert call["headers"]["X-IBM-Client-Id"] == CLIENT_ID
+    assert call["timeout"] == 20
+
+
+def test_login_retries_gateway_envelope_then_succeeds():
+    sleeps = Sleeps()
+    session = FakeSession(FakeResponse(200, GATEWAY_500), FakeResponse(500, GATEWAY_500), ok_login())
+    assert do_login(session, sleeps) == "tok-abc"
+    assert len(session.calls) == 3
+    assert sleeps == [2, 4]
+
+
+@pytest.mark.parametrize("failure", [
+    FakeResponse(503, text="Service Unavailable"),
+    requests.Timeout("slow"),
+    requests.ConnectionError("down"),
+])
+def test_login_retries_5xx_timeout_and_connection_error(failure):
+    sleeps = Sleeps()
+    session = FakeSession(failure, ok_login())
+    assert do_login(session, sleeps) == "tok-abc"
+    assert sleeps == [2]
+
+
+def test_login_gives_up_after_three_attempts():
+    sleeps = Sleeps()
+    session = FakeSession(*[FakeResponse(200, GATEWAY_500)] * 3)
+    with pytest.raises(slt.SltUnavailable):
+        do_login(session, sleeps)
+    assert len(session.calls) == 3
+    assert sleeps == [2, 4]
+
+
+@pytest.mark.parametrize("status", [400, 401])
+def test_login_4xx_is_rejected_without_retry(status):
+    sleeps = Sleeps()
+    session = FakeSession(FakeResponse(status, {"errorMessage": "Invalid credentials"}))
+    with pytest.raises(slt.SltError) as err:
+        do_login(session, sleeps)
+    assert not isinstance(err.value, slt.SltUnavailable)
+    assert len(session.calls) == 1
+    assert sleeps == []
+    assert "Invalid credentials" in str(err.value)
+    assert err.value.response == {"http_status": status, "body": {"errorMessage": "Invalid credentials"}}
+
+
+@pytest.mark.parametrize("body", [
+    {"refreshToken": "r"},
+    {"accessToken": None},
+    {"accessToken": ""},
+])
+def test_login_without_token_is_rejected(body):
+    session = FakeSession(FakeResponse(200, body))
+    with pytest.raises(slt.SltError) as err:
+        do_login(session)
+    assert not isinstance(err.value, slt.SltUnavailable)
+    assert len(session.calls) == 1
+
+
+@pytest.mark.parametrize("key", ["errorMessege", "errorMessage", "message"])
+def test_login_error_includes_slt_reason(key):
+    session = FakeSession(FakeResponse(200, {"accessToken": None, key: "Account locked"}))
+    with pytest.raises(slt.SltError, match="Account locked"):
+        do_login(session)
+
+
+def test_login_error_never_contains_credentials():
+    reason = f"Invalid password {PASSWORD} for {USER}"
+    session = FakeSession(FakeResponse(401, {"errorMessage": reason}))
+    with pytest.raises(slt.SltError) as err:
+        do_login(session)
+    assert PASSWORD not in str(err.value)
+    assert USER not in str(err.value)
+
+
+def test_login_non_json_rejection_keeps_short_text():
+    session = FakeSession(FakeResponse(403, text="<html>" + "x" * 500))
+    with pytest.raises(slt.SltError) as err:
+        do_login(session)
+    assert err.value.response["http_status"] == 403
+    assert len(err.value.response["body"]) == 200
