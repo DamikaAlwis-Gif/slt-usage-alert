@@ -5,9 +5,9 @@ and ends with something that runs or a passing test.
 
 ## Phase 0: Foundation
 
-- [ ] **0.1 Project skeleton:** `slt_alert/` package, `requirements.txt`, `.gitignore` (`.env`, `state.json`), `config.yaml` with defaults, empty `tests/`.
-- [ ] **0.2 Local env loading:** `.env.example`; `main.py` reads env vars and fails clearly if one is missing.
-- [ ] **0.3 Message formats spec:** `specs/message-formats.md` drafts how every message looks and
+- [x] **0.1 Project skeleton:** `slt_alert/` package, `requirements.txt`, `.gitignore` (`.env`, `state.json`), `config.yaml` with defaults, empty `tests/`.
+- [x] **0.2 Local env loading:** `.env.example`; `main.py` reads env vars and fails clearly if one is missing.
+- [x] **0.3 Message formats spec:** `specs/message-formats.md` drafts how every message looks and
       what data it contains: morning summary (with forecast line), threshold alert, night data
       available, cycle reset, health alert, and the first-run "set up" message. For each: an exact
       example, every field with its source (`Bucket`, state, config), rounding/units, emoji, and
