@@ -2,6 +2,8 @@
 
 import re
 import time
+from dataclasses import dataclass
+from datetime import date, datetime
 
 import requests
 
@@ -155,3 +157,98 @@ def mask(data, secrets):
         return value
 
     return walk(data, True)
+
+
+# --- parsing ------------------------------------------------------------------
+
+GB_PER_UNIT = {"GB": 1.0, "MB": 1 / 1024}
+
+# (key, label, dataBundle field) in display order. Main comes from the "Standard" line
+# when there is one (D16); no night bucket is produced in v1.
+SOURCES = (
+    ("main", "Main", "my_package_summary"),
+    ("extra_gb", "Extra GB", "extra_gb_data_summary"),
+    ("addons", "Add-ons", "vas_data_summary"),
+    ("bonus", "Bonus", "bonus_data_summary"),
+)
+MAIN_LINE = "standard"
+
+
+@dataclass(frozen=True)
+class Bucket:
+    key: str
+    label: str
+    limit_gb: float
+    used_gb: float
+
+    @property
+    def remaining_gb(self):
+        return max(self.limit_gb - self.used_gb, 0.0)
+
+    @property
+    def pct_used(self):
+        return self.used_gb / self.limit_gb * 100
+
+
+@dataclass(frozen=True)
+class Usage:
+    buckets: list
+    expiry: str | None       # raw "31-Dec": identifies the billing cycle
+    cycle_end: date | None
+
+
+def _gb(value, unit, where):
+    factor = GB_PER_UNIT.get(unit)
+    if factor is None:
+        raise SltError(f"Unknown volume_unit {unit!r} in {where}")
+    try:
+        return float(value) * factor
+    except (TypeError, ValueError):
+        raise SltError(f"Not a number: {value!r} in {where}") from None
+
+
+def _bucket(key, label, obj, where):
+    if obj is None:
+        return None
+    unit = obj.get("volume_unit")
+    limit = _gb(obj.get("limit"), unit, where)
+    used = _gb(obj.get("used"), unit, where)
+    if limit <= 0:
+        return None
+    return Bucket(key, label, limit, used)
+
+
+def _cycle_end(expiry, today):
+    """Pick the year that puts DD-MMM closest to today."""
+    candidates = []
+    for year in (today.year - 1, today.year, today.year + 1):
+        try:
+            candidates.append(datetime.strptime(f"{expiry}-{year}", "%d-%b-%Y").date())
+        except ValueError:
+            continue  # e.g. 29-Feb in a non-leap year
+    if not candidates:
+        raise SltError(f"Unreadable expiry_date {expiry!r}")
+    return min(candidates, key=lambda d: abs(d - today))
+
+
+def parse(data, today):
+    """Turn a UsageSummary response into a Usage (buckets + cycle end)."""
+    bundle = data.get("dataBundle") if isinstance(data, dict) else None
+    if not isinstance(bundle, dict):
+        raise SltError("Usage response has no dataBundle")
+    details = (bundle.get("my_package_info") or {}).get("usageDetails") or []
+
+    buckets = []
+    for key, label, field in SOURCES:
+        obj, where = bundle.get(field), field
+        if key == "main":
+            for i, line in enumerate(details):
+                if str(line.get("name", "")).strip().lower() == MAIN_LINE:
+                    obj, where = line, f"usageDetails[{i}]"
+                    break
+        bucket = _bucket(key, label, obj, where)
+        if bucket:
+            buckets.append(bucket)
+
+    expiry = next((line["expiry_date"] for line in details if line.get("expiry_date")), None)
+    return Usage(buckets, expiry, _cycle_end(expiry, today) if expiry else None)
