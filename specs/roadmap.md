@@ -16,11 +16,11 @@ and ends with something that runs or a passing test.
 
 ## Phase 1: Read SLT data
 
-- [ ] **1.1 Login:** `slt.login()` with the client-id header and retry on gateway 500.
-- [ ] **1.2 Usage fetch:** `slt.get_usage()`, checking `isSuccess`.
-- [ ] **1.3 Raw dump:** `--dump` prints the masked JSON. Run once on the real account and save a
+- [x] **1.1 Login:** `slt.login()` with the client-id header and retry on gateway 500.
+- [x] **1.2 Usage fetch:** `slt.get_usage()`, checking `isSuccess`.
+- [x] **1.3 Raw dump:** `--dump` prints the masked JSON. Run once on the real account and save a
       masked copy as `tests/fixtures/usage_real.json`. **Confirms the night-data field.**
-- [ ] **1.4 Parse buckets:** response → `Bucket`s (string→float, MB→GB, nulls skipped, night mapping),
+- [x] **1.4 Parse buckets:** response → `Bucket`s (string→float, MB→GB, nulls skipped, night mapping),
       plus cycle end date from `expiry_date`. Tests against fixtures.
 
 ## Phase 2: Notify

@@ -57,7 +57,38 @@ groups in this order, one AskUserQuestion call per group:
 3. **Validation**: what must be shown before merge: which tests, which manual checks
    (e.g. a run against the real account), who signs off.
 
-Rules that make the interview useful:
+### Explain each group before asking it
+
+Right before each AskUserQuestion call, write a short plain-text briefing in chat that
+explains every question in that group. The user should understand what they are deciding
+and what each choice would mean in practice before the dialog opens. For each question:
+
+- **What it's about**: one or two simple sentences, no jargon. If a technical term can't be
+  avoided, explain it in a few words.
+- **Why it matters**: what changes in the project depending on the answer.
+- **The options, with a concrete example each**: show what each choice would actually look
+  like here: a file name, a function call, a config line, a sample message, a command and
+  its output, or a short "if X happens, then Y" scenario. Use this project's real names
+  and data where possible.
+- **Recommendation**: which option you'd pick and why, in one line.
+
+Example briefing for one question:
+
+> **Q1. What should happen when the SLT login fails?**
+> The script logs in to the SLT portal to read your usage. Sometimes that login fails
+> (wrong password, site down). We need to decide what the script does then.
+> - *Stop with a clear error* — e.g. it prints `Login failed: check SLT_PASSWORD in .env`
+>   and exits. You notice right away, but no alert is sent that day.
+> - *Retry a few times, then stop* — e.g. it tries 3 times, 30 seconds apart. Handles a
+>   short outage, but a wrong password takes ~90 s to report.
+>
+> I recommend *retry, then stop*: outages are more common than password changes.
+
+Keep each briefing short (a few lines per question) and simple; examples over abstractions.
+Because the dialog may cover the chat, still make each question and option description
+self-contained: restate the key point and a short example there too.
+
+### Rules that make the interview useful
 
 - Set each question's `header` to its group (`Requirements`, `Plan`, `Validation`) so the
   user sees which file it feeds.
