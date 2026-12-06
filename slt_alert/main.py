@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import requests
 import yaml
 
-from slt_alert import messages, slt
+from slt_alert import messages, slt, telegram
 
 REQUIRED_VARS = (
     "SLT_USERNAME",
@@ -109,7 +109,7 @@ def build_summary(env, config, now):
 
 
 def now_command(env, args, config_path, now):
-    """--now: build the summary and print it (dry run). Returns the exit code."""
+    """--now: build the summary and send it (or print it with --dry-run). Returns the exit code."""
     try:
         config = load_config(config_path)
     except ConfigError as exc:
@@ -122,7 +122,15 @@ def now_command(env, args, config_path, now):
     except slt.SltError as exc:
         print(f"Read failed: {exc}", file=sys.stderr)
         return 1
-    print(text)
+    if args.dry_run:
+        print(text)
+        return 0
+    try:
+        telegram.send(requests.Session(), env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"], text)
+    except telegram.TelegramError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print("Summary sent.")
     return 0
 
 
@@ -152,7 +160,7 @@ def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
 
     if args.dump:
         return dump(env)
-    if args.now and args.dry_run:
+    if args.now:
         return now_command(env, args, config_path, now)
 
     print("Config OK")

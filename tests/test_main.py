@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from slt_alert import main as main_mod
-from slt_alert import slt
+from slt_alert import slt, telegram
 from tests.test_messages import REAL_SUMMARY
 
 SLT_ENV = {
@@ -170,3 +170,53 @@ def test_dump_cannot_be_combined(flag, fake_slt, tmp_path):
 def test_dry_run_alone_is_still_config_ok(fake_slt, tmp_path, capsys):
     assert run(["--dry-run"], SLT_ENV, tmp_path) == 0
     assert capsys.readouterr().out.strip() == "Config OK"
+
+
+# --- --now sends (Phase 2, plan 3.1) ----------------------------------------------
+
+FULL_ENV = {**SLT_ENV, "TELEGRAM_BOT_TOKEN": "111:bot-token-never-shown", "TELEGRAM_CHAT_ID": "4242"}
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    calls = []
+
+    def send(session, token, chat_id, text, **kw):
+        calls.append((token, chat_id, text))
+
+    monkeypatch.setattr(telegram, "send", send)
+    return calls
+
+
+def test_now_sends_the_summary(real_slt, sent, tmp_path, capsys):
+    assert run_now(["--now"], FULL_ENV, tmp_path) == 0
+    assert sent == [("111:bot-token-never-shown", "4242", REAL_SUMMARY)]
+    out = capsys.readouterr()
+    assert out.out.strip() == "Summary sent."
+    assert "bot-token-never-shown" not in out.out + out.err
+
+
+def test_now_needs_telegram_vars_but_dry_run_does_not(real_slt, sent, tmp_path, capsys):
+    assert run_now(["--now"], SLT_ENV, tmp_path) == 1
+    assert "TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID" in capsys.readouterr().err
+    assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path) == 0
+    assert sent == []
+
+
+def test_dry_run_never_sends(real_slt, sent, tmp_path, capsys):
+    assert run_now(["--now", "--dry-run"], FULL_ENV, tmp_path) == 0
+    assert sent == []
+    assert capsys.readouterr().out == REAL_SUMMARY + "\n"
+
+
+def test_now_telegram_failure_fails_loud_without_token(real_slt, monkeypatch, tmp_path, capsys):
+    def send(*a, **kw):
+        raise telegram.TelegramError("Telegram send failed: HTTP 401 Unauthorized")
+
+    monkeypatch.setattr(telegram, "send", send)
+    assert run_now(["--now"], FULL_ENV, tmp_path) == 1
+    out = capsys.readouterr()
+    assert out.err.strip() == "Telegram send failed: HTTP 401 Unauthorized"
+    assert out.out == ""
+    assert "bot-token-never-shown" not in out.out + out.err
+    assert_no_secrets(out)
