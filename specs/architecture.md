@@ -20,6 +20,7 @@ slt-usage-alert/
 ├── slt_alert/
 │   ├── slt.py                # MySLT client: login, usage, retries; parse → buckets
 │   ├── rules.py              # pure functions: state + buckets + now → (messages, new state)
+│   ├── messages.py           # pure text building for every message format
 │   ├── telegram.py           # sendMessage
 │   ├── state.py              # load/save state.json
 │   └── main.py               # wiring, CLI flags, health handling
@@ -35,11 +36,12 @@ slt-usage-alert/
 | --- | --- | --- | --- |
 | `slt.py` | HTTP to MySLT; retry gateway 500 (3 tries, 2 s/4 s backoff); turn the response into `Bucket`s | `requests` | Parse: yes. Fetch: no |
 | `rules.py` | All decisions: thresholds, summary, night, reset, forecast, first-run baseline | nothing | **Yes**: all behaviour is unit-tested here |
+| `messages.py` | Turn buckets, dates and state into message text (`message-formats.md`); no decisions | nothing | **Yes** |
 | `telegram.py` | Send one text message; raise if not `ok` | `requests` | No |
 | `state.py` | Read/write `state.json`; missing file → empty state | stdlib | No |
 | `main.py` | Load config/env → fetch → rules → send → save; flags `--now`, `--dry-run`, `--dump` | all | No |
 
-Rule: **only `rules.py` decides anything.** The other modules move data in and out.
+Rule: **only `rules.py` decides anything.** `messages.py` only says what a message reads; the other modules move data in and out.
 
 ## Data model
 

@@ -1,9 +1,14 @@
+import copy
 import json
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from slt_alert import main as main_mod
 from slt_alert import slt
+from tests.test_messages import REAL_SUMMARY
 
 SLT_ENV = {
     "SLT_USERNAME": "someone@example.com",
@@ -89,3 +94,79 @@ def test_dump_unavailable_has_no_body(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr()
     assert out.out == ""
     assert "Dump failed: Login: MySLT unavailable" in out.err
+
+
+# --- --now --dry-run (Phase 2, plan 1.3) ----------------------------------------
+
+REAL = json.loads((Path(__file__).parent / "fixtures" / "usage_real.json").read_text())
+NOW = datetime(2026, 12, 6, 7, 5, tzinfo=ZoneInfo("Asia/Colombo"))
+CONFIG = """\
+timezone: Asia/Colombo
+thresholds: {default: [50, 75, 90, 100], per_bucket: {}}
+summary: {after: "07:00"}
+night: {start: "00:00", end: "07:00"}
+health: {alert_after_hours: 24}
+buckets: [main, night, extra_gb, addons, bonus]
+"""
+
+
+@pytest.fixture
+def real_slt(monkeypatch):
+    monkeypatch.setattr(slt, "login", lambda *a, **kw: "tok-abc")
+    monkeypatch.setattr(slt, "get_usage", lambda *a, **kw: copy.deepcopy(REAL))
+
+
+def run_now(args, environ, tmp_path, config=CONFIG):
+    config_path = tmp_path / "config.yaml"
+    if config is not None:
+        config_path.write_text(config)
+    return main_mod.main(args, env_path=tmp_path / ".env", environ=environ,
+                         config_path=config_path, now=NOW)
+
+
+def test_now_dry_run_prints_summary_with_slt_vars_only(real_slt, tmp_path, capsys):
+    assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path) == 0
+    out = capsys.readouterr()
+    assert out.out == REAL_SUMMARY + "\n"
+    assert out.err == ""
+    assert_no_secrets(out)
+
+
+def test_now_dry_run_follows_config_bucket_order(real_slt, tmp_path, capsys):
+    config = CONFIG.replace("[main, night, extra_gb, addons, bonus]", "[bonus, main]")
+    assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path, config) == 0
+    assert capsys.readouterr().out.splitlines()[3:] == [
+        "⛔ Bonus: 0.0 of 1.7 GB left (100% used)",
+        "🟢 Main: 28.1 of 40 GB left (29% used)",
+    ]
+
+
+def test_now_dry_run_missing_config_fails(real_slt, tmp_path, capsys):
+    assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path, config=None) == 1
+    out = capsys.readouterr()
+    assert out.err.startswith("Config error: ")
+    assert out.out == ""
+
+
+def test_now_dry_run_read_failure_fails_loud(monkeypatch, tmp_path, capsys):
+    def login(*a, **kw):
+        raise slt.SltError("Login rejected (HTTP 401)")
+
+    monkeypatch.setattr(slt, "login", login)
+    assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path) == 1
+    out = capsys.readouterr()
+    assert out.err.strip() == "Read failed: Login rejected (HTTP 401)"
+    assert out.out == ""
+    assert_no_secrets(out)
+
+
+@pytest.mark.parametrize("flag", ["--now", "--dry-run"])
+def test_dump_cannot_be_combined(flag, fake_slt, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        run(["--dump", flag], SLT_ENV, tmp_path)
+    assert exc.value.code == 2
+
+
+def test_dry_run_alone_is_still_config_ok(fake_slt, tmp_path, capsys):
+    assert run(["--dry-run"], SLT_ENV, tmp_path) == 0
+    assert capsys.readouterr().out.strip() == "Config OK"

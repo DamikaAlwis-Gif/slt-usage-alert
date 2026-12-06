@@ -4,11 +4,14 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
+import yaml
 
-from slt_alert import slt
+from slt_alert import messages, slt
 
 REQUIRED_VARS = (
     "SLT_USERNAME",
@@ -23,6 +26,11 @@ REQUIRED_VARS = (
 SLT_REQUIRED_VARS = ("SLT_USERNAME", "SLT_PASSWORD", "SLT_SUBSCRIBER_ID", "SLT_CLIENT_ID")
 
 DEFAULT_ENV_PATH = Path(".env")
+DEFAULT_CONFIG_PATH = Path("config.yaml")
+
+
+class ConfigError(Exception):
+    pass
 
 
 def load_env(path):
@@ -51,6 +59,24 @@ def require(names, env):
     return [name for name in names if not env.get(name, "").strip()]
 
 
+def load_config(path=DEFAULT_CONFIG_PATH):
+    """Read config.yaml into a dict. Raises ConfigError if it is missing or unreadable."""
+    try:
+        config = yaml.safe_load(Path(path).read_text())
+    except (OSError, yaml.YAMLError) as exc:
+        raise ConfigError(f"cannot read {path}: {exc}") from None
+    if not isinstance(config, dict):
+        raise ConfigError(f"{path} is not a mapping")
+    for key in ("timezone", "buckets"):
+        if key not in config:
+            raise ConfigError(f"{path} has no '{key}'")
+    try:
+        ZoneInfo(config["timezone"])
+    except (ValueError, KeyError):
+        raise ConfigError(f"unknown timezone {config['timezone']!r}") from None
+    return config
+
+
 def _print_json(data):
     print(json.dumps(data, indent=2, ensure_ascii=False))
 
@@ -73,24 +99,61 @@ def dump(env):
     return 0
 
 
-def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None):
-    """Run once. Returns the process exit code."""
+def build_summary(env, config, now):
+    """Read MySLT and return the summary text. Raises SltError."""
+    today = now.astimezone(ZoneInfo(config["timezone"])).date()
+    session = requests.Session()
+    token = slt.login(session, env["SLT_CLIENT_ID"], env["SLT_USERNAME"], env["SLT_PASSWORD"])
+    data = slt.get_usage(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
+    return messages.summary(slt.parse(data, today), today, config["buckets"])
+
+
+def now_command(env, args, config_path, now):
+    """--now: build the summary and print it (dry run). Returns the exit code."""
+    try:
+        config = load_config(config_path)
+    except ConfigError as exc:
+        print(f"Config error: {exc}", file=sys.stderr)
+        return 1
+    if now is None:
+        now = datetime.now(ZoneInfo(config["timezone"]))
+    try:
+        text = build_summary(env, config, now)
+    except slt.SltError as exc:
+        print(f"Read failed: {exc}", file=sys.stderr)
+        return 1
+    print(text)
+    return 0
+
+
+def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
+         config_path=DEFAULT_CONFIG_PATH, now=None):
+    """Run once. Returns the process exit code. now is injectable for tests."""
     parser = argparse.ArgumentParser(prog="python -m slt_alert.main")
     parser.add_argument("--dump", action="store_true",
                         help="print the masked MySLT usage JSON and exit")
+    parser.add_argument("--now", action="store_true",
+                        help="send the morning summary now")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print messages instead of sending them")
     args = parser.parse_args(list(argv))
+    if args.dump and (args.now or args.dry_run):
+        parser.error("--dump cannot be combined with --now or --dry-run")
 
     if environ is None:
         environ = os.environ
     env = {**load_env(env_path), **environ}  # real environment wins over .env
 
-    missing = require(SLT_REQUIRED_VARS if args.dump else REQUIRED_VARS, env)
+    slt_only = args.dump or args.dry_run  # nothing goes to Telegram
+    missing = require(SLT_REQUIRED_VARS if slt_only else REQUIRED_VARS, env)
     if missing:
         print("Missing required environment variables: " + ", ".join(missing), file=sys.stderr)
         return 1
 
     if args.dump:
         return dump(env)
+    if args.now and args.dry_run:
+        return now_command(env, args, config_path, now)
 
     print("Config OK")
     return 0
