@@ -25,8 +25,8 @@ and ends with something that runs or a passing test.
 
 ## Phase 2: Notify
 
-- [ ] **2.1 Telegram sender:** `telegram.send()`; README steps for BotFather and finding the chat id.
-- [ ] **2.2 Summary message:** implement the summary format from 0.3; `--now` sends it; `--dry-run` only prints.
+- [x] **2.1 Telegram sender:** `telegram.send()`; README steps for BotFather and finding the chat id.
+- [x] **2.2 Summary message:** implement the summary format from 0.3; `--now` sends it; `--dry-run` only prints.
       *First end-to-end run on my machine.*
 
 ## Phase 3: Rules (pure, tested)
