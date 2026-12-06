@@ -95,3 +95,20 @@ def login(session, client_id, username, password, sleep=time.sleep):
     if reason:
         message += ": " + _scrub(reason, [username, password])
     raise SltError(message, response=_raw(resp))
+
+
+def get_usage(session, client_id, token, subscriber_id, sleep=time.sleep):
+    """Return the raw UsageSummary JSON. Raises SltError unless isSuccess is true."""
+    resp = _request(
+        session, "GET", "/BBVAS/UsageSummary", what="Usage read", sleep=sleep,
+        headers={CLIENT_HEADER: client_id, "Authorization": f"Bearer {token}"},
+        params={"subscriberID": subscriber_id},
+    )
+    body = _json(resp)
+    if body is None:
+        raise SltError(f"Usage read failed: response is not JSON (HTTP {resp.status_code})",
+                       response=_raw(resp))
+    if isinstance(body, dict) and body.get("isSuccess") is True:
+        return body
+    reason = _scrub(_reason(body) or "isSuccess is not true", [subscriber_id, token])
+    raise SltError(f"Usage read failed (HTTP {resp.status_code}): {reason}", response=_raw(resp))

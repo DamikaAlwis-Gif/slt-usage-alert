@@ -142,3 +142,68 @@ def test_login_non_json_rejection_keeps_short_text():
         do_login(session)
     assert err.value.response["http_status"] == 403
     assert len(err.value.response["body"]) == 200
+
+
+# --- get_usage ------------------------------------------------------------
+
+USAGE_OK = {"isSuccess": True, "errorMessege": None, "dataBundle": {"status": "NORMAL"}}
+
+
+def do_usage(session, sleep=None):
+    return slt.get_usage(session, CLIENT_ID, "tok-abc", SUBSCRIBER,
+                         sleep=Sleeps() if sleep is None else sleep)
+
+
+def test_usage_success_request_shape():
+    session = FakeSession(FakeResponse(200, USAGE_OK))
+    assert do_usage(session) == USAGE_OK
+    (call,) = session.calls
+    assert call["method"] == "GET"
+    assert call["url"] == "https://omniscapp.slt.lk/slt/ext/api/BBVAS/UsageSummary"
+    assert call["params"] == {"subscriberID": SUBSCRIBER}
+    assert call["headers"]["Authorization"] == "Bearer tok-abc"
+    assert call["headers"]["X-IBM-Client-Id"] == CLIENT_ID
+    assert call["timeout"] == 20
+
+
+def test_usage_retries_gateway_envelope():
+    sleeps = Sleeps()
+    session = FakeSession(FakeResponse(200, GATEWAY_500), FakeResponse(200, USAGE_OK))
+    assert do_usage(session, sleeps) == USAGE_OK
+    assert sleeps == [2]
+
+
+def test_usage_gives_up_after_three_attempts():
+    session = FakeSession(*[requests.Timeout("slow")] * 3)
+    with pytest.raises(slt.SltUnavailable):
+        do_usage(session)
+    assert len(session.calls) == 3
+
+
+def test_usage_not_success_raises_with_reason_without_retry():
+    body = {"isSuccess": False, "errorMessege": "Invalid subscriber", "dataBundle": None}
+    session = FakeSession(FakeResponse(200, body))
+    with pytest.raises(slt.SltError, match="Invalid subscriber") as err:
+        do_usage(session)
+    assert not isinstance(err.value, slt.SltUnavailable)
+    assert len(session.calls) == 1
+    assert err.value.response == {"http_status": 200, "body": body}
+
+
+@pytest.mark.parametrize("body", [{"dataBundle": {}}, {"isSuccess": "true"}, {"isSuccess": None}, ["x"]])
+def test_usage_success_flag_must_be_exactly_true(body):
+    session = FakeSession(FakeResponse(200, body))
+    with pytest.raises(slt.SltError):
+        do_usage(session)
+
+
+def test_usage_non_json_body_raises():
+    session = FakeSession(FakeResponse(200, text="<html>maintenance</html>"))
+    with pytest.raises(slt.SltError, match="not JSON"):
+        do_usage(session)
+
+
+def test_usage_expired_token_401_raises():
+    session = FakeSession(FakeResponse(401, {"httpCode": "401", "httpMessage": "Unauthorized"}))
+    with pytest.raises(slt.SltError, match="HTTP 401"):
+        do_usage(session)
