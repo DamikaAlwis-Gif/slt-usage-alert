@@ -49,13 +49,13 @@ Bucket(key, label, limit_gb, used_gb)    # remaining_gb, pct_used are derived
 
 | Key | Label | Source in `UsageSummary.dataBundle` |
 | --- | --- | --- |
-| `main` | Main | `my_package_summary` |
-| `night` | Night | `usageDetails[]` line whose name contains "night", else `free_data_summary` (confirm on first run) |
+| `main` | Main | `my_package_info.usageDetails[]` line named `Standard` (the anytime allowance), else `my_package_summary` |
+| `night` | Night | **Not produced in v1.** The real account has no night line; its 60 GB "Free" part is only visible as Total − Standard, and the user chose not to track it (Phase 1, D16). |
 | `extra_gb` | Extra GB | `extra_gb_data_summary` |
 | `addons` | Add-ons | `vas_data_summary` |
 | `bonus` | Bonus | `bonus_data_summary` |
 
-Null buckets are skipped. `MB` values are converted to GB. `expiry_date` gives the cycle end
+Null buckets and buckets with limit 0 (e.g. `free_data_summary`) are skipped. `MB` values are converted to GB. `expiry_date` gives the cycle end
 date (year inferred).
 
 ## State (`state.json`)

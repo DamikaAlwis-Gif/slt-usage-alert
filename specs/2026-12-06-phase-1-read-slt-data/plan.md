@@ -62,6 +62,7 @@ its own commit (D1). Tests are written first in every group (D2).
     3. User reads the file and confirms nothing personal is left.
     4. `SLT_PASSWORD=wrong-on-purpose python -m slt_alert.main --dump > tests/fixtures/login_rejected.json`
        (one attempt only). If the response shape differs from D7, adjust D7 and the 1.1 tests.
+       *Done differently: the first real run had wrong credentials and gave this capture (D11).*
     5. Look at the dump together: is there a `usageDetails` line with "night" in its name, a
        populated `free_data_summary`, or neither? Record the mapping as **D16** in
        `requirements.md` (and update the night row in `architecture.md` if it changes).
@@ -82,7 +83,8 @@ Starts only once D16 is recorded.
     - strings `"100.0"` → floats; `MB` ÷ 1024; unknown unit → `SltError` naming the unit and
       bucket; `"abc"` limit → `SltError` (D13);
     - a bucket set to `null`, and one with limit `"0.0"` → skipped (D14);
-    - night mapping per D16 (present and absent cases);
+    - main from the `Standard` line, falling back to `my_package_summary` when it is absent;
+      no `night` bucket is ever produced (D16);
     - `expiry_date` missing → `expiry` and `cycle_end` are `None`; `"05-Jan"` with today
       2026-12-20 → 2027-01-05; `"31-Dec"` with today 2027-01-01 → 2026-12-31; `"31-Dec"`
       with today 2026-12-06 → 2026-12-31 (D15).

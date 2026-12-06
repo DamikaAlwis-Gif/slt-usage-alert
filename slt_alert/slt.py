@@ -1,5 +1,6 @@
 """MySLT client: login, usage fetch with retries, and parsing the response into Buckets."""
 
+import re
 import time
 
 import requests
@@ -112,3 +113,45 @@ def get_usage(session, client_id, token, subscriber_id, sleep=time.sleep):
         return body
     reason = _scrub(_reason(body) or "isSuccess is not true", [subscriber_id, token])
     raise SltError(f"Usage read failed (HTTP {resp.status_code}): {reason}", response=_raw(resp))
+
+
+MASK_KEYS = {"accessToken", "refreshToken", "user_id", "subscriberID"}
+TOP_LEVEL_MASK_KEYS = {"name"}  # only at the top level: usageDetails[].name must survive
+SUBSCRIBER_RE = re.compile(r"94\d{9}")
+
+
+def mask(data, secrets):
+    """Return a copy of data with identifiers replaced by "***"; numbers and labels are kept.
+
+    secrets: values to hide wherever they appear (username, password, subscriber id).
+    A 94XXXXXXXXX subscriber id is also hidden in its local 0XXXXXXXXX form.
+    """
+    needles = []
+    for secret in secrets:
+        if secret and len(secret) >= 4:
+            needles.append(secret.lower())
+            if re.fullmatch(r"94\d{9}", secret):
+                needles.append("0" + secret[2:])
+
+    def hide_string(value):
+        lowered = value.lower()
+        if SUBSCRIBER_RE.search(value) or any(n in lowered for n in needles):
+            return MASK
+        return value
+
+    def walk(value, top):
+        if isinstance(value, dict):
+            out = {}
+            for key, item in value.items():
+                if item is not None and (key in MASK_KEYS or (top and key in TOP_LEVEL_MASK_KEYS)):
+                    out[key] = MASK
+                else:
+                    out[key] = walk(item, False)
+            return out
+        if isinstance(value, list):
+            return [walk(item, False) for item in value]
+        if isinstance(value, str):
+            return hide_string(value)
+        return value
+
+    return walk(data, True)

@@ -207,3 +207,57 @@ def test_usage_expired_token_401_raises():
     session = FakeSession(FakeResponse(401, {"httpCode": "401", "httpMessage": "Unauthorized"}))
     with pytest.raises(slt.SltError, match="HTTP 401"):
         do_usage(session)
+
+
+# --- mask -----------------------------------------------------------------
+
+SECRETS = [USER, PASSWORD, SUBSCRIBER]
+
+
+def sample_usage():
+    return {
+        "isSuccess": True,
+        "errorMessege": None,
+        "subscriberID": SUBSCRIBER,
+        "dataBundle": {
+            "status": "NORMAL",
+            "note": "Usage for 0112345678",
+            "contact": f"Mailed to {USER}",
+            "other_line": "Linked 94770000000",
+            "my_package_summary": {"limit": "100.0", "used": "25.0", "volume_unit": "GB"},
+            "my_package_info": {
+                "package_name": "Web Family Xtra",
+                "usageDetails": [{"name": "Any Time Usage.", "limit": "100.0", "percentage": 75,
+                                  "expiry_date": "31-Dec"}],
+            },
+        },
+    }
+
+
+def test_mask_hides_identifiers_and_keeps_the_rest():
+    masked = slt.mask(sample_usage(), SECRETS)
+    bundle = masked["dataBundle"]
+    assert masked["subscriberID"] == "***"
+    assert bundle["note"] == "***"           # local 0… form of the subscriber id
+    assert bundle["contact"] == "***"        # username
+    assert bundle["other_line"] == "***"     # any 94\d{9}
+    assert bundle["my_package_info"]["package_name"] == "Web Family Xtra"
+    assert bundle["my_package_info"]["usageDetails"][0]["name"] == "Any Time Usage."
+    assert bundle["my_package_info"]["usageDetails"][0]["percentage"] == 75
+    assert bundle["my_package_summary"] == {"limit": "100.0", "used": "25.0", "volume_unit": "GB"}
+    assert masked["isSuccess"] is True and masked["errorMessege"] is None
+
+
+def test_mask_login_response_keys():
+    body = {"accessToken": "eyJabc", "refreshToken": "eyJdef", "user_id": "u-1", "name": "A Person",
+            "note": f"bad {PASSWORD}"}
+    assert slt.mask(body, SECRETS) == {"accessToken": "***", "refreshToken": "***", "user_id": "***",
+                                       "name": "***", "note": "***"}
+
+
+def test_mask_keeps_nulls_and_does_not_modify_input():
+    data = {"accessToken": None, "name": None, "items": [{"name": "Night Time Usage"}]}
+    original = sample_usage()
+    slt.mask(original, SECRETS)
+    assert original == sample_usage()
+    assert slt.mask(data, SECRETS) == data

@@ -1,0 +1,69 @@
+{
+  "isSuccess": true,
+  "errorMessege": null,
+  "exceptionDetail": null,
+  "dataBundle": {
+    "status": "NORMAL",
+    "reported_time": "06-Dec-2026 08:06 PM",
+    "my_package_summary": {
+      "limit": "100.0",
+      "used": "12.5",
+      "volume_unit": "GB"
+    },
+    "bonus_data_summary": {
+      "limit": "1.7",
+      "used": "1.7",
+      "volume_unit": "GB"
+    },
+    "free_data_summary": {
+      "limit": "0.0",
+      "used": "6.7",
+      "volume_unit": "GB"
+    },
+    "vas_data_summary": {
+      "limit": "20.0",
+      "used": "13.4",
+      "volume_unit": "GB"
+    },
+    "extra_gb_data_summary": {
+      "limit": "80.0",
+      "used": "73.7",
+      "volume_unit": "GB"
+    },
+    "my_package_info": {
+      "package_name": "WEB FAMILY PLUS",
+      "package_summary": null,
+      "usageDetails": [
+        {
+          "name": "Standard",
+          "limit": "40.0",
+          "remaining": "28.1",
+          "used": "11.9",
+          "percentage": 70,
+          "volume_unit": "GB",
+          "expiry_date": "31-Dec",
+          "claim": null,
+          "unsubscribable": false,
+          "timestamp": 0,
+          "subscriptionid": null
+        },
+        {
+          "name": "Total (Standard + Free)",
+          "limit": "100.0",
+          "remaining": "87.5",
+          "used": "12.5",
+          "percentage": 88,
+          "volume_unit": "GB",
+          "expiry_date": "31-Dec",
+          "claim": null,
+          "unsubscribable": false,
+          "timestamp": 0,
+          "subscriptionid": null
+        }
+      ],
+      "reported_time": "06-Dec-2026 08:06 PM"
+    }
+  },
+  "errorShow": null,
+  "errorCode": null
+}

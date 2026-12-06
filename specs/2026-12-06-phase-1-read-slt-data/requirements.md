@@ -39,9 +39,8 @@ objects; only `GB` has been observed; night data, bad-credential responses and p
    - `slt.mask(data, secrets) -> data` (D10).
    - One real run; masked output saved as `tests/fixtures/usage_real.json`, with the numbers
      the MySLT app showed at the same time noted (D17).
-   - One deliberate wrong-password run; masked response saved as
-     `tests/fixtures/login_rejected.json` (D11).
-   - **Night-data decision** recorded here as D16 from what the real dump shows.
+   - A rejected-login response saved as `tests/fixtures/login_rejected.json` (D11).
+   - **Main / night mapping** recorded here as D16 from what the real dump shows.
 4. **1.4 Parse buckets**
    - `Bucket(key, label, limit_gb, used_gb)` frozen dataclass with derived `remaining_gb`
      and `pct_used` (D12).
@@ -68,16 +67,16 @@ objects; only `GB` has been observed; night data, bad-credential responses and p
 | D4 | Every request has a 20 s timeout. | A hung gateway must not eat the Actions minutes budget. |
 | D5 | Retry: at most **3 attempts**, waiting **2 s then 4 s**, only on HTTP 5xx, a body `httpCode` starting with `5` (the `"URL Open error"` envelope), `requests.Timeout` or `requests.ConnectionError`. Nothing else is retried. | architecture.md; the reference doc advises against retrying bad credentials (lockout risk). |
 | D6 | Two exceptions in `slt.py`: `SltError` (permanent: rejected login, `isSuccess` false, bad data) and `SltUnavailable(SltError)` (retries used up). Messages name the call and the reason, never a secret value. | Phase 2/4 must tell "skip this run" from "something is wrong"; logs are visible in Actions. |
-| D7 | Login is rejected (`SltError`, no retry) on HTTP 4xx, or a 2xx without a non-empty `accessToken`. The message includes SLT's own reason when present (`errorMessege` / `errorMessage` / `message`), masked. Fresh login every run. | Bad-credential shape is unknown until the D11 capture; this covers both likely shapes. |
+| D7 | Login is rejected (`SltError`, no retry) on HTTP 4xx, or a 2xx without a non-empty `accessToken`. The message includes SLT's own reason when present (`errorMessege` / `errorMessage` / `message`), masked. Fresh login every run. | Confirmed by the D11 capture: wrong credentials give **HTTP 401 with an empty body**. |
 | D8 | `get_usage` returns the raw dict; raises `SltError("Usage read failed: <errorMessege>")` unless `isSuccess is True`. A non-JSON body is also an `SltError`. | tech-stack.md: check `isSuccess`, not just the status. |
 | D9 | `--dump` requires only `SLT_USERNAME`, `SLT_PASSWORD`, `SLT_SUBSCRIBER_ID`, `SLT_CLIENT_ID`. A run without flags still requires all six. | User's choice: the dump works before the Telegram bot exists. |
 | D10 | Masking replaces values with `"***"`: keys `accessToken`, `refreshToken`, `user_id`, `subscriberID`, top-level `name`; any string containing the subscriber id (`94…` or local `0…` form), the username or the password; any `94\d{9}` pattern. **Package name and all numbers are kept.** `name` inside `usageDetails` is kept (it identifies the night line). | User's choice: identifiers only; a realistic fixture. |
-| D11 | If login is rejected during `--dump`, the masked raw login response (or, if not JSON, the status and first 200 chars) is printed to stdout before exiting 1. Captured once with a deliberate wrong password: `SLT_PASSWORD=wrong python -m slt_alert.main --dump`. | User's choice: learn SLT's real failure response; one attempt is a negligible lockout risk. |
+| D11 | If login is rejected during `--dump`, the masked raw login response (or, if not JSON, the status and first 200 chars) is printed to stdout before exiting 1. The capture happened naturally: the first real run had wrong credentials in `.env` and produced `login_rejected.json` (`401`, empty body), so the deliberate wrong-password run was **not** done. | User's choice: learn SLT's real failure response. A genuine failure gave the same data without a second bad login. |
 | D12 | `Bucket` is a frozen dataclass in `slt.py`. `remaining_gb = max(limit_gb − used_gb, 0)`; `pct_used = used_gb / limit_gb × 100`, unrounded. Display rounding lives in the message code. | architecture.md data model; message-formats.md clamping and rounding. |
 | D13 | Units: `GB` as is; `MB` ÷ 1024; any other `volume_unit`, or a `limit`/`used` that is not a number, raises `SltError("Unknown volume_unit 'KB' in vas_data_summary")`. | User's choice: fail loudly. 1024 matches how SLT's app shows MB packs; to be confirmed if an MB bucket is ever seen. |
 | D14 | A bucket object that is `null` or has `limit_gb == 0` is skipped. Buckets come out in the order `main, night, extra_gb, addons, bonus`. | architecture.md ("null buckets are skipped"); message-formats.md treats limit 0 as missing. |
 | D15 | Cycle end: `expiry_date` from the first `my_package_info.usageDetails[]` entry that has one. The raw string (`"31-Dec"`) is kept as `Usage.expiry` (the state's `cycle` key); `Usage.cycle_end` is a `date` whose year is the one that puts it **closest to `today`** (`"05-Jan"` read on 2026-12-20 → 2027-01-05; `"31-Dec"` read on 2027-01-01 → 2026-12-31). Missing → both `None`. | No year in the API; "closest" survives both the rollover and a stale reading. |
-| D16 | **Night mapping: decided from the real dump in task 3.4** and recorded here before 1.4 starts. Until then neither the `usageDetails` "night" rule nor the `free_data_summary` fallback is assumed. | User's choice: decide on real data, not on the guess in architecture.md. |
+| D16 | **Main = the `usageDetails` line named `Standard`** (40 GB anytime on WEB FAMILY PLUS), falling back to `my_package_summary` if there is no such line. **No night bucket** is produced. `my_package_summary` (100 GB) is the Total line "Standard + Free"; the 60 GB Free part is not tracked. `free_data_summary` (limit 0.0) is skipped by D14. | Decided on the real dump (2026-12-06), user's choice. Main must track the allowance that runs out first; the Total hides it. |
 | D17 | `usage_real.json` is the masked real dump. Its parse test asserts the exact numbers the MySLT app showed at dump time (recorded in a comment with the date). `tests/test_fixtures.py` fails if any file in `tests/fixtures/` contains a `94\d{9}` or `0\d{9}` number, an email address, or a JWT-like token (`eyJ…`), and, when a local `.env` exists, any of its SLT values. | User's choice: automated guard plus a read-through; comparing with the app catches unit and mapping mistakes. |
 | D18 | `--dump` exits 1 with `Dump failed: <reason>` on stderr for any `SltError`. | It is a manual tool, so fail loud. The hourly run's exit-0 behaviour is Phase 2/4. |
 
@@ -104,16 +103,16 @@ Fixtures in `tests/fixtures/`:
 | File | Source |
 | --- | --- |
 | `usage_real.json` | Masked `--dump` of the real account (1.3) |
-| `login_rejected.json` | Masked `--dump` with a wrong password (1.3) |
+| `login_rejected.json` | Masked `--dump` output of the first real run, which had wrong credentials (1.3) |
 
 Edge cases (null bucket, MB, unknown unit, limit 0, no `expiry_date`) are built in the tests
 by copying `usage_real.json` and changing one field, so there are no hand-made fixtures to drift.
 
 ## Open questions
 
-- **Where is night data?** Settled by the 1.3 dump → D16. If the account has no night
-  allowance at all, the night bucket is simply absent and 3.4 never sends.
-- **Real bad-login response:** settled by the D11 capture; D7 is adjusted if it differs.
+- ~~Where is night data?~~ Settled by D16: no night bucket. Consequence: roadmap 3.4 (night
+  alert) never sends with this mapping; decide in Phase 3 whether to drop it or track Free data.
+- ~~Real bad-login response?~~ Settled: HTTP 401, empty body (D7).
 - **MB divisor (1024 vs 1000):** only matters if an MB bucket ever appears; revisit then.
 - **Does the gateway return the 500 envelope on `UsageSummary` too?** Assumed yes (same retry);
   harmless if not.

@@ -11,7 +11,7 @@ The branch `phase-1-read-slt-data` can merge into `main` only when every box bel
       - usage (plan 2.1): request shape, retry, `isSuccess` false/missing, non-JSON body;
       - dump (plan 3.1): `mask()` cases; `--dump` with only SLT vars, missing SLT var, rejected
         login, no secrets in output; Phase 0 env tests unchanged and green;
-      - parse (plan 4.2): real-fixture numbers, units, skipped buckets, night per D16, cycle end
+      - parse (plan 4.2): real-fixture numbers, units, skipped buckets, main from `Standard` and no night bucket per D16, cycle end
         incl. Dec→Jan rollover;
       - fixture guard (plan 4.1).
 - [ ] Tests make no network calls: `pytest` passes with networking off
@@ -33,12 +33,11 @@ The branch `phase-1-read-slt-data` can merge into `main` only when every box bel
 - [ ] `tests/fixtures/usage_real.json` parses to exactly the limit/used values and cycle end
       date the MySLT app showed at dump time (asserted in `tests/test_parse.py`, with the date
       in a comment).
-- [ ] Wrong password, one attempt only:
-      `SLT_PASSWORD=wrong-on-purpose python -m slt_alert.main --dump` exits 1, prints
-      `Dump failed: Login rejected …` on stderr, and the masked response is saved as
-      `tests/fixtures/login_rejected.json`. D7 matches what SLT actually returned.
-- [ ] Night decision D16 is written in `requirements.md`, based on the real dump, and
-      `architecture.md`'s night row agrees with it.
+- [ ] A real rejected login exits 1, prints `Dump failed: Login rejected (HTTP 401)` on
+      stderr, and its masked response is saved as `tests/fixtures/login_rejected.json`
+      (captured from the first run, which had wrong credentials; D11). D7 matches it.
+- [ ] Main/night decision D16 is written in `requirements.md`, based on the real dump, and
+      `architecture.md`'s main and night rows agree with it.
 - [ ] With Telegram vars missing, `python -m slt_alert.main` (no flag) still exits 1 naming them.
 
 ## 3. No secrets tracked
