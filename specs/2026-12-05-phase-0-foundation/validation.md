@@ -39,7 +39,7 @@ The branch `phase-0-foundation` can merge into `main` only when every box below 
 - [x] Each message has: an exact example, a field table with source (`Bucket` / state / config),
       rounding and units, emoji, and the missing-bucket and 0 GB variants.
 - [x] Forecast line covers: lasts to reset, runs out before reset, too early to tell.
-- [ ] The account holder has read it and signed off (noted in the PR / commit message).
+- [x] The account holder has read it and signed off (noted in the PR / commit message).
 
 ## 5. Housekeeping
 

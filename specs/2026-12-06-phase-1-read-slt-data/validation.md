@@ -44,7 +44,7 @@ The branch `phase-1-read-slt-data` can merge into `main` only when every box bel
 
 - [x] `tests/test_fixtures.py` passes (no `94…`/`0…` numbers, emails or `eyJ…` tokens in
       `tests/fixtures/`, and none of the local `.env` SLT values).
-- [ ] The account holder has read `usage_real.json` and `login_rejected.json` and confirms
+- [x] The account holder has read `usage_real.json` and `login_rejected.json` and confirms
       nothing personal is left.
 - [x] `git log -p main..` contains no real credentials, tokens or subscriber id. (The MySLT
       login email equals the git author email, so it appears only in commit headers, as on `main`.)
