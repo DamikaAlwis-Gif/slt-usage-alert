@@ -34,7 +34,7 @@ Guidance: `CLAUDE.md` (only `rules.py` decides, only `messages.py` writes text, 
 | **UNKNOWN (F2):** is there a gap at renewal (add-on missing, listed twice, new date with old `used`)? | Same captures, plus 19 Dec morning |
 | **UNKNOWN (F3):** does the name stay the same across a renewal? | Same captures |
 | **UNKNOWN (F4):** is the renewal time 21:32 (the `timestamp`)? | After-renewal capture: `timestamp` = 18 Dec 21:32 |
-| **UNKNOWN (F5):** does `vas_data_summary` equal the list's total at the same moment? | `--dump usage` and `--dump addons` back to back (plan 5.1) |
+| **F5:** `vas_data_summary` equals the list's total at the same moment (both 20.0 / 3.6, same `reported_time` `12-Dec-2026 12:47 PM`), so the fallback line shows the same numbers | `--dump usage` and `--dump addons` back to back, 12 Dec 12:47 (plan 5.1); not saved as fixtures, nothing new in them |
 | **UNKNOWN (F6):** is a used-up or unsubscribed add-on still listed (20 of 20) or gone? | Only if it happens; D4 and D6 handle both |
 
 D3 (re-arm when `used` drops) works whichever way F1/F2 turn out, so the design does not wait

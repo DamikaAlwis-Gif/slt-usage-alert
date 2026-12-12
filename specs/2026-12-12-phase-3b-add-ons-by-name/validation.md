@@ -24,7 +24,7 @@ The branch `phase-3b-add-ons-by-name` can merge into `main` only when every box 
       `addons_after_renewal.json` (after) exist, masked, and `pytest tests/test_fixtures.py` is green.
 - [ ] F1–F5 in `requirements.md` *Facts relied on* are filled in from the captures (no UNKNOWN
       left for F1–F5); any contradicted decision is recorded under "Changes during the work".
-- [ ] A real dry run shows the add-on by name:
+- [x] A real dry run shows the add-on by name (12 Dec 12:47: `🟢 Youth Add-on (7 days): 16.4 of 20 GB left (18% used) · renews in 6 days (18 Dec)`):
       ```
       $ .venv/bin/python -m slt_alert.main --dry-run --now
       ...
@@ -32,8 +32,9 @@ The branch `phase-3b-add-ons-by-name` can merge into `main` only when every box 
       ...
       ```
       (numbers and date as on the day; no `Add-ons:` total line).
-- [ ] The account holder has read the summary line, the two add-on alert texts and the
-      "Can't read add-on details" text in `specs/message-formats.md` and confirms they read right.
+- [x] The account holder has read the summary line, the two add-on alert texts and the
+      "Can't read add-on details" text in `specs/message-formats.md` and confirms they read right
+      (approved 12 Dec).
 
 ## 3. No secrets tracked
 
