@@ -321,3 +321,10 @@ def test_setup_without_buckets():
     lines = messages.setup(usage, DUMP_DAY, CONFIG, []).splitlines()
     assert lines[-1] == "No data buckets reported by MySLT."
     assert not any(line.startswith("Internet left") for line in lines)
+
+
+def test_summary_header_shows_old_data_age():
+    usage = slt.parse(REAL, DUMP_DAY)
+    when = datetime(2026, 12, 6, 3, 0, tzinfo=TZ)
+    assert messages.summary(usage, DUMP_DAY, CONFIG, as_of=when).splitlines()[0] == (
+        "📊 SLT data · Sun 6 Dec · as of 03:00")

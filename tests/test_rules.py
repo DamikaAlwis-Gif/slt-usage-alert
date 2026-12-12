@@ -195,3 +195,51 @@ def test_old_data_adds_as_of_to_alert_headline():
     assert texts(old)[0].splitlines()[0] == "🟠 Add-ons passed 75% used · as of 03:00"
     fresh = rules.run(state(), usage(addons=15.2, reported_at=EARLY - timedelta(hours=1)), EARLY, CONFIG)
     assert texts(fresh)[0].splitlines()[0] == "🟠 Add-ons passed 75% used"
+
+
+# --- daily summary (D12) ---------------------------------------------------------------------
+
+def at(hour, minute=0, day=6):
+    return datetime(2026, 12, day, hour, minute, tzinfo=TZ)
+
+
+def not_sent_today():
+    s = state()
+    s["last_summary"] = "2026-12-05"
+    return s
+
+
+@pytest.mark.parametrize("when, due", [(at(6, 59), False), (at(7, 0), True), (at(9, 30), True)])
+def test_summary_after_seven_once_a_day(when, due):
+    result = rules.run(not_sent_today(), usage(), when, CONFIG)
+    assert [t.startswith("📊") for t in texts(result)] == ([True] if due else [])
+    if due:
+        assert result.state["last_summary"] == "2026-12-06"
+
+
+def test_summary_already_sent_today_is_not_repeated():
+    assert texts(rules.run(state(), usage(), at(7, 5), CONFIG)) == []
+
+
+def test_summary_next_day_late_cron():
+    result = rules.run(state(), usage(), at(9, 30, day=7), CONFIG)
+    assert len(result.steps) == 1 and result.steps[0].text.startswith("📊 SLT data · Mon 7 Dec")
+    assert result.state["last_summary"] == "2026-12-07"
+
+
+def test_summary_time_is_local_even_for_utc_now():
+    utc_now = datetime(2026, 12, 6, 1, 35, tzinfo=ZoneInfo("UTC"))   # 07:05 SLST
+    assert len(rules.run(not_sent_today(), usage(), utc_now, CONFIG).steps) == 1
+
+
+def test_force_summary_at_three_sends_and_records():
+    result = rules.run(state(), usage(), at(3, 0), CONFIG, force_summary=True)
+    assert len(result.steps) == 1 and result.steps[0].text.startswith("📊")
+    assert result.state["last_summary"] == "2026-12-06"
+
+
+def test_summary_comes_after_alerts():
+    result = rules.run(not_sent_today(), usage(main=20.4), at(7, 5), CONFIG)
+    assert [t[:1] for t in texts(result)] == ["🟡", "📊"]
+    assert result.steps[1].state["levels"]["main"] == 1
+    assert result.steps[0].state.get("last_summary") == "2026-12-05"

@@ -113,4 +113,11 @@ def run(state, usage, now, config, force_summary=False):
         current = copy.deepcopy(current)
         current["levels"][key] = new_level
         steps.append(Step(text, current))
+
+    # Morning summary, last (D12).
+    after_time = local_now.time() >= _summary_time(config)
+    if force_summary or (after_time and base.get("last_summary") != today.isoformat()):
+        current = copy.deepcopy(current)
+        current["last_summary"] = today.isoformat()
+        steps.append(Step(messages.summary(usage, today, config, as_of=as_of), current))
     return Result(steps, current)

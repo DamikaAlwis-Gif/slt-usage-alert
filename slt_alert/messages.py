@@ -265,10 +265,10 @@ def setup(usage, today, config, passed, as_of=None):
     return "\n".join(lines)
 
 
-def summary(usage, today, config):
+def summary(usage, today, config, as_of=None):
     """Morning summary (message-formats §1). The forecast line arrives with roadmap 3.6."""
     lines = [
-        f"📊 SLT data · {day_date(today)}",
+        f"📊 SLT data · {day_date(today)}" + age_suffix(as_of, today),
         cycle_line(usage.cycle_end, today),
         "",
         *bucket_block(usage, config),
