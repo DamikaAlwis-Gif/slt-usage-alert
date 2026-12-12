@@ -110,3 +110,14 @@ one-line what, in plain words
 - K2: confirm the `SLT_CLIENT_ID` steps the next time it is needed, then drop "confirm next time".
 - K3, K4: only seen if it rotates.
 - W1–W4: filled in after the Phase 4 week review (D8).
+
+## Changes during the work
+
+- **Walkthrough findings (12 Dec, plan 3.1):** on Ubuntu `python3.12 -m venv` fails without the
+  `python3.12-venv` package (the existing `.venv` was made with `uv`), so Step 1 got a "Stuck?"
+  hint with both fixes. A fresh copy has no `state.json`, so `--dry-run --now` prints the
+  `✅ SLT usage alerts running` message, not the summary; Step 4 now says so.
+- **Operating (plan 3.2):** plain `gh workflow list` hides a paused workflow; the README shows
+  `gh workflow list --all`.
+- **Commit order:** the group 1 commit holds the README test while it still fails (it passes
+  from the group 2 commit on); the branch was pushed only after group 2, so CI never ran it red.

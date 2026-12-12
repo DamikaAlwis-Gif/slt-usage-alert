@@ -102,6 +102,11 @@ python3.12 -m venv .venv
 
 ✅ **You should see** a last line like `… passed in 0.5s`.
 
+**Stuck?** If `venv` says `ensurepip is not available` (Ubuntu and Debian), install the missing
+piece with `sudo apt install python3.12-venv`, delete the `.venv` folder and run the last three
+lines again. If you use [uv](https://docs.astral.sh/uv/), `uv venv --python 3.12 --seed .venv`
+does the same job as the `python3.12 -m venv .venv` line.
+
 ### Step 2: Add your MySLT details
 
 Make your own settings file from the example:
@@ -165,10 +170,13 @@ See what it would send, without sending anything:
 .venv/bin/python -m slt_alert.main --dry-run --now
 ```
 
-✅ **You should see** your morning summary printed, starting with `📊 SLT data · …`.
+✅ **You should see** `✅ SLT usage alerts running` and your buckets printed. That's the
+"first time" message: the app has no notes yet, and a dry run never saves any, so it shows this
+every time until a real run.
 
-Optional: run `.venv/bin/python -m slt_alert.main --now` to really send it. Your phone gets a
-`✅ SLT usage alerts running` message.
+Optional: run `.venv/bin/python -m slt_alert.main --now` to really send it to your phone. Run it
+again and you get the `📊 SLT data · …` morning summary instead. (These notes stay on your
+computer; GitHub keeps its own.)
 
 ### Step 5: Give GitHub your settings
 
@@ -234,7 +242,7 @@ week).
 
 - [ ] Step 1: tests pass on your computer
 - [ ] Step 2: `--dump` shows your usage
-- [ ] Step 3–4: `--dry-run --now` prints the summary
+- [ ] Step 3–4: `--dry-run --now` prints the "alerts running" message
 - [ ] Step 5–6: six secrets and one variable on GitHub
 - [ ] Step 7: failure emails on
 - [ ] Step 8: the set-up message arrived on Telegram
@@ -288,6 +296,7 @@ something looks off. Everything here also works on github.com under **Actions** 
 | Read only why a run failed | `gh run view <run id> --log-failed` |
 | Pause it (e.g. while fixing something) | `gh workflow disable check.yml` |
 | Start it again | `gh workflow enable check.yml` |
+| Check if it's paused | `gh workflow list --all` (`active` or `disabled_manually`) |
 | See the saved notes in GitHub's cache | `gh cache list --key slt-state-` |
 | Change a warning point or time | edit `config.yaml`, commit, push (see [Settings](#settings)) |
 
