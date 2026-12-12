@@ -24,7 +24,7 @@ The branch `phase-3a-rules` can merge into `main` only when every box below is t
         sends or saves, `--now`, `Read failed`, corrupt state;
       - all Phase 0–2 tests green (Phase 2 `--now` tests updated per plan 8.1).
 - [x] Tests make no network calls: `unshare -rn .venv/bin/pytest` is green.
-- [ ] CI: the `tests` workflow is green on the branch's latest push and on the PR.
+- [x] CI: the `tests` workflow is green on the branch's latest push and on the PR.
 - [x] `rules.py` and `messages.py` do no I/O:
       `grep -nE "open\(|requests|print\(|import os|import sys" slt_alert/rules.py slt_alert/messages.py`
       prints nothing.
