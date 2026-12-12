@@ -1,1 +1,116 @@
-"""All decisions, as pure functions: state + buckets + now -> (messages, new state)."""
+"""All decisions, as pure functions: state + usage + now -> messages and new state.
+
+Decisions are numbered as in specs/2026-12-12-phase-3a-rules/requirements.md.
+"""
+
+import copy
+from dataclasses import dataclass
+from datetime import time, timedelta
+from zoneinfo import ZoneInfo
+
+from slt_alert import messages
+
+STALE_AFTER = timedelta(hours=2)   # D15: mention the data's age past this
+
+
+@dataclass(frozen=True)
+class Step:
+    """One message and the state to save once it has been delivered (D19)."""
+    text: str
+    state: dict
+
+
+@dataclass(frozen=True)
+class Result:
+    steps: list
+    state: dict   # final state: the last step's, or the silent updates alone
+
+
+def level(bucket, measure, points):
+    """How many warning points the bucket is past (D6, D9)."""
+    return len(messages.crossed(bucket, measure, points))
+
+
+def _stale(usage, local_now):
+    """When SLT measured the numbers, if that is more than STALE_AFTER ago (D15)."""
+    when = usage.reported_at
+    if when is None or local_now - when <= STALE_AFTER:
+        return None
+    return when.astimezone(local_now.tzinfo)
+
+
+def _tracked(usage, config):
+    """{key: bucket} for the buckets in config, and the alerting ones in config order."""
+    by_key = {b.key: b for b in usage.buckets if b.key in config["buckets"]}
+    alerting = [key for key in config["buckets"] if messages.points_for(key, config)[0]]
+    return by_key, alerting
+
+
+def _baseline(usage, local_now, config, as_of):
+    """First run or lost state: record where everything is; send only the set-up message (D11)."""
+    by_key, alerting = _tracked(usage, config)
+    levels, passed = {}, []
+    for key in alerting:
+        bucket = by_key.get(key)
+        if bucket is None:
+            continue
+        measure, points = messages.points_for(key, config)
+        past = messages.crossed(bucket, measure, points)
+        levels[key] = len(past)
+        if past:
+            passed.append((bucket, past[-1]))
+    state = {"cycle": usage.expiry, "pending_cycle": None, "levels": levels}
+    if "main" in by_key:
+        state["main_used"] = by_key["main"].used_gb
+    today = local_now.date()
+    if local_now.time() >= _summary_time(config):
+        state["last_summary"] = today.isoformat()
+    text = messages.setup(usage, today, config, passed, as_of=as_of)
+    return Result([Step(text, state)], state)
+
+
+def _summary_time(config):
+    hours, minutes = config["summary"]["after"].split(":")
+    return time(int(hours), int(minutes))
+
+
+def run(state, usage, now, config, force_summary=False):
+    """Decide this check's messages. Pure: `state` is never modified (D19)."""
+    local_now = now.astimezone(ZoneInfo(config["timezone"]))
+    today = local_now.date()
+    as_of = _stale(usage, local_now)
+    if not state:
+        return _baseline(usage, local_now, config, as_of)
+
+    by_key, alerting = _tracked(usage, config)
+    base = copy.deepcopy(state)
+    levels = dict(base.get("levels") or {})
+
+    # Warnings (D6, D7): compare each bucket's level with the stored one.
+    alerts = []   # (key, new level, text)
+    for key in alerting:
+        bucket = by_key.get(key)
+        if bucket is None:
+            if key != "main":          # Main is kept when not reported (D16)
+                levels.pop(key, None)
+            continue
+        measure, points = messages.points_for(key, config)
+        past = messages.crossed(bucket, measure, points)
+        old = levels.get(key, 0)
+        if len(past) > old:
+            text = messages.alert(key, bucket, past[old:], usage, today, as_of=as_of)
+            alerts.append((key, len(past), text))
+            levels.setdefault(key, old)
+        else:
+            levels[key] = len(past)   # same, or lower: any rise counts, re-armed silently
+
+    base["levels"] = levels
+    if "main" in by_key:
+        base["main_used"] = by_key["main"].used_gb
+
+    steps, current = [], base
+    for key, new_level, text in alerts:
+        current = copy.deepcopy(current)
+        current["levels"][key] = new_level
+        steps.append(Step(text, current))
+    return Result(steps, current)

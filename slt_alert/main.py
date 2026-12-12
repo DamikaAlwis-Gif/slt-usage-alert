@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -67,14 +68,45 @@ def load_config(path=DEFAULT_CONFIG_PATH):
         raise ConfigError(f"cannot read {path}: {exc}") from None
     if not isinstance(config, dict):
         raise ConfigError(f"{path} is not a mapping")
-    for key in ("timezone", "buckets"):
+    for key in ("timezone", "buckets", "thresholds", "summary"):
         if key not in config:
             raise ConfigError(f"{path} has no '{key}'")
     try:
         ZoneInfo(config["timezone"])
     except (ValueError, KeyError):
         raise ConfigError(f"unknown timezone {config['timezone']!r}") from None
+    _check_config(config)
     return config
+
+
+KNOWN_BUCKETS = ("main", "extra_gb", "addons", "bonus")
+
+
+def _points(config, key, *, low, high, integers):
+    """thresholds.<key> must be a non-empty list of numbers within [low, high]."""
+    values = (config.get("thresholds") or {}).get(key)
+    ok = isinstance(values, list) and values and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool)
+        and (isinstance(v, int) or not integers) and low <= v <= high
+        for v in values)
+    if not ok:
+        kind = f"whole numbers {low}-{high}" if integers else f"numbers >= {low}"
+        raise ConfigError(f"thresholds.{key} must be a non-empty list of {kind}")
+
+
+def _check_config(config):
+    """The values the rules read (Phase 3a D21)."""
+    if not isinstance(config["thresholds"], dict):
+        raise ConfigError("thresholds must be a mapping")
+    _points(config, "main", low=1, high=100, integers=True)
+    _points(config, "addons", low=1, high=100, integers=True)
+    _points(config, "extra_gb_left", low=0, high=float("inf"), integers=False)
+    after = (config.get("summary") or {}).get("after")
+    if not (isinstance(after, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", after)):
+        raise ConfigError("summary.after must be a time like \"07:00\"")
+    buckets = config["buckets"]
+    if not (isinstance(buckets, list) and buckets and all(b in KNOWN_BUCKETS for b in buckets)):
+        raise ConfigError("buckets must list only: " + ", ".join(KNOWN_BUCKETS))
 
 
 def _print_json(data):
@@ -109,7 +141,7 @@ def build_summary(env, config, now):
     session = requests.Session()
     token = slt.login(session, env["SLT_CLIENT_ID"], env["SLT_USERNAME"], env["SLT_PASSWORD"])
     data = slt.get_usage(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
-    return messages.summary(slt.parse(data, today), today, config["buckets"])
+    return messages.summary(slt.parse(data, today), today, config)
 
 
 def now_command(env, args, config_path, now):

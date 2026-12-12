@@ -1,5 +1,6 @@
 import json
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pytest
@@ -9,17 +10,44 @@ from slt_alert.slt import Bucket, Usage
 
 REAL = json.loads((Path(__file__).parent / "fixtures" / "usage_real.json").read_text())
 DUMP_DAY = date(2026, 12, 6)
-ORDER = ["main", "night", "extra_gb", "addons", "bonus"]
+TZ = ZoneInfo("Asia/Colombo")
+CONFIG = {
+    "timezone": "Asia/Colombo",
+    "thresholds": {"main": [50, 75, 90, 100], "addons": [75, 100], "extra_gb_left": [10, 5, 2, 1, 0]},
+    "summary": {"after": "07:00"},
+    "health": {"alert_after_hours": 24},
+    "buckets": ["main", "extra_gb", "addons", "bonus"],
+}
 
-# The example in specs/2026-12-06-phase-2-notify/requirements.md.
+# The summary example in specs/2026-12-12-phase-3a-rules/requirements.md (forecast: group 7).
 REAL_SUMMARY = """\
 📊 SLT data · Sun 6 Dec
 Cycle ends 31 Dec (25 days)
 
 🟢 Main: 28.1 of 40 GB left (29% used)
-🔴 Extra GB: 6.3 of 80 GB left (92% used)
+🟡 Extra GB: 6.3 GB left
 🟡 Add-ons: 6.6 of 20 GB left (67% used)
-⛔ Bonus: 0.0 of 1.7 GB left (100% used)"""
+
+Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)"""
+
+# The set-up example in specs/2026-12-12-phase-3a-rules/requirements.md.
+REAL_SETUP = """\
+✅ SLT usage alerts running
+Tracking started (first run, or saved state was lost).
+Summary every morning after 07:00. Main alerts at 50, 75, 90, 100% used.
+Extra GB alerts at 10, 5, 2, 1, 0 GB left. Add-ons alerts at 75, 100% used.
+
+Cycle ends 31 Dec (25 days)
+🟢 Main: 28.1 of 40 GB left (29% used)
+🟡 Extra GB: 6.3 GB left
+🟡 Add-ons: 6.6 of 20 GB left (67% used)
+
+Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
+Already passed (no alerts): Extra GB below 10 GB."""
+
+
+def with_order(order):
+    return {**CONFIG, "buckets": order}
 
 
 def b(limit, used, key="main", label="Main"):
@@ -107,37 +135,189 @@ def test_cycle_line():
 
 def test_summary_of_real_account():
     usage = slt.parse(REAL, DUMP_DAY)
-    assert messages.summary(usage, DUMP_DAY, ORDER) == REAL_SUMMARY
+    assert messages.summary(usage, DUMP_DAY, CONFIG) == REAL_SUMMARY
 
 
 def test_summary_follows_order_and_leaves_out_unlisted():
     usage = slt.parse(REAL, DUMP_DAY)
-    text = messages.summary(usage, DUMP_DAY, ["bonus", "main"])
-    assert text.splitlines()[3:] == [
-        "⛔ Bonus: 0.0 of 1.7 GB left (100% used)",
+    text = messages.summary(usage, DUMP_DAY, with_order(["addons", "main"]))
+    assert text.splitlines()[3:5] == [
+        "🟡 Add-ons: 6.6 of 20 GB left (67% used)",
         "🟢 Main: 28.1 of 40 GB left (29% used)",
     ]
 
 
-def test_summary_unknown_cycle_end_has_no_forecast():
+def test_summary_unknown_cycle_end():
     usage = Usage([b(40, 11.9)], None, None)
-    assert messages.summary(usage, DUMP_DAY, ORDER) == (
+    assert messages.summary(usage, DUMP_DAY, CONFIG) == (
         "📊 SLT data · Sun 6 Dec\n"
         "Cycle end date not reported\n"
         "\n"
-        "🟢 Main: 28.1 of 40 GB left (29% used)"
+        "🟢 Main: 28.1 of 40 GB left (29% used)\n"
+        "\n"
+        "Internet left: 28.1 GB (Main)"
     )
 
 
 def test_summary_without_buckets():
     usage = Usage([], "31-Dec", date(2026, 12, 31))
-    assert messages.summary(usage, DUMP_DAY, ORDER).splitlines()[3:] == [
+    assert messages.summary(usage, DUMP_DAY, CONFIG).splitlines()[3:] == [
         "No data buckets reported by MySLT."
     ]
 
 
-def test_summary_listed_buckets_all_absent_counts_as_none():
+# --- bucket block and Internet left (Phase 3a, D12) ---------------------------------
+
+def extra(left):
+    return Bucket("extra_gb", "Extra GB", 80.0, 80.0 - left)
+
+
+@pytest.mark.parametrize("left, line", [
+    (12.0, "🟢 Extra GB: 12.0 GB left"),
+    (6.3, "🟡 Extra GB: 6.3 GB left"),
+    (4.0, "🟠 Extra GB: 4.0 GB left"),
+    (1.5, "🔴 Extra GB: 1.5 GB left"),
+    (0.5, "🔴 Extra GB: 0.5 GB left"),
+    (0.04, "🔴 Extra GB: <0.1 GB left"),
+    (0.0, "⛔ Extra GB: 0.0 GB left"),
+])
+def test_extra_gb_line_shows_gb_left_with_zone_emoji(left, line):
+    assert messages.bucket_block(Usage([extra(left)], None, None), with_order(["extra_gb"])) == [line]
+
+
+def test_bonus_hidden_when_used_up_and_shown_with_data():
+    used_up = Bucket("bonus", "Bonus", 1.7, 1.7)
+    with_data = Bucket("bonus", "Bonus", 1.7, 0.2)
+    main = b(40, 11.9)
+    assert messages.bucket_block(Usage([main, used_up], None, None), CONFIG) == [
+        "🟢 Main: 28.1 of 40 GB left (29% used)"]
+    assert messages.bucket_block(Usage([main, with_data], None, None), CONFIG)[1] == (
+        "🟢 Bonus: 1.5 of 1.7 GB left (11% used)")
+
+
+def test_main_missing_is_reported_as_such():
+    usage = Usage([extra(6.3)], "31-Dec", date(2026, 12, 31))
+    assert messages.bucket_block(usage, CONFIG) == [
+        "Main: not reported this time", "🟡 Extra GB: 6.3 GB left"]
+    assert messages.internet_left(usage, CONFIG) is None
+
+
+def test_internet_left_variants():
+    main = b(40, 11.9)
+    assert messages.internet_left(Usage([main, extra(6.3)], None, None), CONFIG) == (
+        "Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)")
+    assert messages.internet_left(Usage([main], None, None), CONFIG) == "Internet left: 28.1 GB (Main)"
+
+
+# --- rounding once (Phase 3a, D9) ------------------------------------------------------
+
+@pytest.mark.parametrize("value, expected", [(75.0 - 73.7, 1.3), (1.96, 2.0), (1.94, 1.9), (0.0, 0.0)])
+def test_gb_rounds_once_to_one_decimal(value, expected):
+    assert messages.gb(value) == expected
+
+
+# --- alerts (Phase 3a, D7, D10) ----------------------------------------------------------
+
+END = date(2026, 12, 31)
+
+
+def usage_of(*buckets, cycle_end=END):
+    return Usage(list(buckets), "31-Dec" if cycle_end else None, cycle_end)
+
+
+def main_b(used):
+    return Bucket("main", "Main", 40.0, used)
+
+
+def addons_b(used):
+    return Bucket("addons", "Add-ons", 20.0, used)
+
+
+ALERTS = [
+    # (key, passed, buckets, today, expected)
+    ("main", [90], [main_b(36.0), extra(6.3)], date(2026, 12, 22),
+     "🔴 Main passed 90% used\n4.0 of 40 GB left · then Extra GB (6.3 GB). Cycle ends 31 Dec (9 days)."),
+    ("main", [75], [main_b(30.0)], date(2026, 12, 15),
+     "🟠 Main passed 75% used\n10.0 of 40 GB left. Internet slows when Main runs out. "
+     "Cycle ends 31 Dec (16 days)."),
+    ("main", [75], [main_b(30.0), extra(0.0)], date(2026, 12, 15),
+     "🟠 Main passed 75% used\n10.0 of 40 GB left. Internet slows when Main runs out. "
+     "Cycle ends 31 Dec (16 days)."),
+    ("main", [100], [main_b(40.0), extra(6.3)], date(2026, 12, 22),
+     "⛔ Main used up\nNow using Extra GB: 6.3 GB left before slowdown. Cycle ends 31 Dec (9 days)."),
+    ("main", [100], [main_b(40.0)], date(2026, 12, 22),
+     "⛔ Main used up\nInternet slowed until 31 Dec, or buy Extra GB."),
+    ("main", [75, 90, 100], [main_b(40.0), extra(6.3)], date(2026, 12, 22),
+     "⛔ Main used up\nPassed 75, 90 and 100% since the last check.\n"
+     "Now using Extra GB: 6.3 GB left before slowdown. Cycle ends 31 Dec (9 days)."),
+    ("extra_gb", [5], [main_b(11.9), extra(4.8)], date(2026, 12, 22),
+     "🟠 Extra GB: 4.8 GB left (below 5 GB)\nMain still has 28.1 GB left."),
+    ("extra_gb", [1], [main_b(40.0), extra(0.9)], date(2026, 12, 22),
+     "🔴 Extra GB: 0.9 GB left (below 1 GB)\nInternet slows when it runs out."),
+    ("extra_gb", [0], [main_b(11.9), extra(0.0)], date(2026, 12, 22),
+     "⛔ Extra GB used up\nMain still has 28.1 GB left."),
+    ("extra_gb", [0], [main_b(40.0), extra(0.0)], date(2026, 12, 22),
+     "⛔ Extra GB used up\nInternet slowed until 31 Dec, or buy a pack."),
+    ("extra_gb", [5, 2, 1, 0], [main_b(40.0), extra(0.0)], date(2026, 12, 22),
+     "⛔ Extra GB used up\nPassed 5, 2, 1 and 0 GB left since the last check.\n"
+     "Internet slowed until 31 Dec, or buy a pack."),
+    ("extra_gb", [10], [extra(9.0)], date(2026, 12, 22),
+     "🟡 Extra GB: 9.0 GB left (below 10 GB)"),
+    ("addons", [75], [addons_b(15.0)], date(2026, 12, 22),
+     "🟠 Add-ons passed 75% used\n5.0 of 20 GB left. Only add-on apps are affected."),
+    ("addons", [75, 100], [addons_b(20.0)], date(2026, 12, 22),
+     "⛔ Add-ons used up\nPassed 75 and 100% since the last check.\n"
+     "Only add-on apps are affected; normal internet continues."),
+]
+
+
+@pytest.mark.parametrize("key, passed, buckets, today, expected", ALERTS)
+def test_alert_texts(key, passed, buckets, today, expected):
+    usage = usage_of(*buckets)
+    bucket = next(x for x in buckets if x.key == key)
+    assert messages.alert(key, bucket, passed, usage, today) == expected
+
+
+def test_alert_unknown_cycle_end():
+    usage = usage_of(main_b(36.0), extra(6.3), cycle_end=None)
+    assert messages.alert("main", usage.buckets[0], [90], usage, DUMP_DAY) == (
+        "🔴 Main passed 90% used\n4.0 of 40 GB left · then Extra GB (6.3 GB).")
+    usage = usage_of(main_b(40.0), cycle_end=None)
+    assert messages.alert("main", usage.buckets[0], [100], usage, DUMP_DAY) == (
+        "⛔ Main used up\nInternet slowed until the cycle resets, or buy Extra GB.")
+
+
+def test_alert_age_suffix_on_headline():
+    usage = usage_of(addons_b(15.0))
+    today = date(2026, 12, 12)
+    same_day = datetime(2026, 12, 12, 11, 0, tzinfo=TZ)
+    other_day = datetime(2026, 12, 11, 23, 0, tzinfo=TZ)
+    text = messages.alert("addons", usage.buckets[0], [75], usage, today, as_of=same_day)
+    assert text.splitlines()[0] == "🟠 Add-ons passed 75% used · as of 11:00"
+    text = messages.alert("addons", usage.buckets[0], [75], usage, today, as_of=other_day)
+    assert text.splitlines()[0] == "🟠 Add-ons passed 75% used · as of 11 Dec, 23:00"
+
+
+# --- set-up (Phase 3a, D11) --------------------------------------------------------------
+
+def test_setup_of_real_account():
     usage = slt.parse(REAL, DUMP_DAY)
-    assert messages.summary(usage, DUMP_DAY, ["night"]).splitlines()[3:] == [
-        "No data buckets reported by MySLT."
-    ]
+    extra_gb = next(x for x in usage.buckets if x.key == "extra_gb")
+    assert messages.setup(usage, DUMP_DAY, CONFIG, [(extra_gb, 10)]) == REAL_SETUP
+
+
+def test_setup_passed_wording_and_none():
+    usage = slt.parse(REAL, DUMP_DAY)
+    by_key = {x.key: x for x in usage.buckets}
+    text = messages.setup(usage, DUMP_DAY, CONFIG,
+                          [(by_key["main"], 50), (by_key["extra_gb"], 0), (by_key["addons"], 100)])
+    assert text.splitlines()[-1] == (
+        "Already passed (no alerts): Main 50%, Extra GB used up, Add-ons 100%.")
+    assert not messages.setup(usage, DUMP_DAY, CONFIG, []).splitlines()[-1].startswith("Already")
+
+
+def test_setup_without_buckets():
+    usage = Usage([], None, None)
+    lines = messages.setup(usage, DUMP_DAY, CONFIG, []).splitlines()
+    assert lines[-1] == "No data buckets reported by MySLT."
+    assert not any(line.startswith("Internet left") for line in lines)

@@ -137,11 +137,10 @@ REAL = json.loads((Path(__file__).parent / "fixtures" / "usage_real.json").read_
 NOW = datetime(2026, 12, 6, 7, 5, tzinfo=ZoneInfo("Asia/Colombo"))
 CONFIG = """\
 timezone: Asia/Colombo
-thresholds: {default: [50, 75, 90, 100], per_bucket: {}}
+thresholds: {main: [50, 75, 90, 100], addons: [75, 100], extra_gb_left: [10, 5, 2, 1, 0]}
 summary: {after: "07:00"}
-night: {start: "00:00", end: "07:00"}
 health: {alert_after_hours: 24}
-buckets: [main, night, extra_gb, addons, bonus]
+buckets: [main, extra_gb, addons, bonus]
 """
 
 
@@ -168,10 +167,10 @@ def test_now_dry_run_prints_summary_with_slt_vars_only(real_slt, tmp_path, capsy
 
 
 def test_now_dry_run_follows_config_bucket_order(real_slt, tmp_path, capsys):
-    config = CONFIG.replace("[main, night, extra_gb, addons, bonus]", "[bonus, main]")
+    config = CONFIG.replace("[main, extra_gb, addons, bonus]", "[addons, main]")
     assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path, config) == 0
-    assert capsys.readouterr().out.splitlines()[3:] == [
-        "⛔ Bonus: 0.0 of 1.7 GB left (100% used)",
+    assert capsys.readouterr().out.splitlines()[3:5] == [
+        "🟡 Add-ons: 6.6 of 20 GB left (67% used)",
         "🟢 Main: 28.1 of 40 GB left (29% used)",
     ]
 
@@ -255,3 +254,45 @@ def test_now_telegram_failure_fails_loud_without_token(real_slt, monkeypatch, tm
     assert out.out == ""
     assert "bot-token-never-shown" not in out.out + out.err
     assert_no_secrets(out)
+
+
+# --- load_config (Phase 3a, plan 4.4, D21) -----------------------------------------
+
+def write_config(tmp_path, text):
+    path = tmp_path / "config.yaml"
+    path.write_text(text)
+    return path
+
+
+def test_real_config_file_is_valid():
+    config = main_mod.load_config(Path(__file__).parent.parent / "config.yaml")
+    assert config["thresholds"]["extra_gb_left"] == [10, 5, 2, 1, 0]
+    assert config["buckets"] == ["main", "extra_gb", "addons", "bonus"]
+
+
+def test_test_config_is_valid(tmp_path):
+    assert main_mod.load_config(write_config(tmp_path, CONFIG))["summary"]["after"] == "07:00"
+
+
+@pytest.mark.parametrize("old, new, message", [
+    ("main: [50, 75, 90, 100]", 'main: [50, "x"]', "thresholds.main"),
+    ("main: [50, 75, 90, 100]", "main: [0]", "thresholds.main"),
+    ("main: [50, 75, 90, 100]", "main: [101]", "thresholds.main"),
+    ("main: [50, 75, 90, 100]", "main: []", "thresholds.main"),
+    ("addons: [75, 100]", "addons: [true]", "thresholds.addons"),
+    ("extra_gb_left: [10, 5, 2, 1, 0]", "extra_gb_left: [-1]", "thresholds.extra_gb_left"),
+    ("extra_gb_left: [10, 5, 2, 1, 0]", "extra_gb_left: [5, x]", "thresholds.extra_gb_left"),
+    ('after: "07:00"', "after: 7am", "summary.after"),
+    ('after: "07:00"', 'after: "25:00"', "summary.after"),
+    ("[main, extra_gb, addons, bonus]", "[main, night]", "buckets"),
+])
+def test_bad_config_values_are_rejected(tmp_path, old, new, message):
+    assert old in CONFIG
+    with pytest.raises(main_mod.ConfigError, match=message):
+        main_mod.load_config(write_config(tmp_path, CONFIG.replace(old, new)))
+
+
+def test_missing_thresholds_is_rejected(tmp_path):
+    text = "\n".join(line for line in CONFIG.splitlines() if not line.startswith("thresholds"))
+    with pytest.raises(main_mod.ConfigError, match="thresholds"):
+        main_mod.load_config(write_config(tmp_path, text))

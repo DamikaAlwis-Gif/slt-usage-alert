@@ -1,0 +1,197 @@
+"""rules.run and helpers (Phase 3a). Table-driven where possible; no I/O."""
+
+import copy
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from slt_alert import rules
+from slt_alert.slt import Bucket, Usage
+
+TZ = ZoneInfo("Asia/Colombo")
+TODAY = date(2026, 12, 6)
+EARLY = datetime(2026, 12, 6, 6, 0, tzinfo=TZ)     # before 07:00: no summary due
+CONFIG = {
+    "timezone": "Asia/Colombo",
+    "thresholds": {"main": [50, 75, 90, 100], "addons": [75, 100], "extra_gb_left": [10, 5, 2, 1, 0]},
+    "summary": {"after": "07:00"},
+    "health": {"alert_after_hours": 24},
+    "buckets": ["main", "extra_gb", "addons", "bonus"],
+}
+PCT = [50, 75, 90, 100]
+GB = [10, 5, 2, 1, 0]
+
+
+def usage(main=11.9, extra_left=6.3, addons=13.4, bonus=1.7, expiry="31-Dec", reported_at=None):
+    buckets = []
+    if main is not None:
+        buckets.append(Bucket("main", "Main", 40.0, main))
+    if extra_left is not None:
+        buckets.append(Bucket("extra_gb", "Extra GB", 80.0, 80.0 - extra_left))
+    if addons is not None:
+        buckets.append(Bucket("addons", "Add-ons", 20.0, addons))
+    if bonus is not None:
+        buckets.append(Bucket("bonus", "Bonus", 1.7, bonus))
+    return Usage(buckets, expiry, date(2026, 12, 31) if expiry else None, reported_at)
+
+
+def state(**levels):
+    """A baselined state for usage() defaults, summary already sent today."""
+    base = {"main": 0, "extra_gb": 1, "addons": 0}
+    base.update(levels)
+    return {"cycle": "31-Dec", "pending_cycle": None, "levels": base,
+            "main_used": 11.9, "last_summary": "2026-12-06"}
+
+
+def texts(result):
+    return [step.text for step in result.steps]
+
+
+# --- level -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("used, expected", [(19.6, 0), (20.0, 1), (39.9, 3), (40.0, 4)])
+def test_level_pct(used, expected):
+    assert rules.level(Bucket("main", "Main", 40.0, used), "pct", PCT) == expected
+
+
+@pytest.mark.parametrize("left, expected", [(10.0, 0), (9.96, 0), (9.94, 1), (4.99, 1),
+                                            (0.04, 4), (0.0, 5)])
+def test_level_gb_left_uses_rounded_value(left, expected):
+    assert rules.level(Bucket("extra_gb", "Extra GB", 80.0, 80.0 - left), "gb_left", GB) == expected
+
+
+# --- baseline (D11) -------------------------------------------------------------------
+
+def test_baseline_sends_only_setup_and_records_levels():
+    result = rules.run({}, usage(), datetime(2026, 12, 6, 7, 5, tzinfo=TZ), CONFIG)
+    assert len(result.steps) == 1
+    assert result.steps[0].text.startswith("✅ SLT usage alerts running")
+    assert "Already passed (no alerts): Extra GB below 10 GB." in result.steps[0].text
+    assert result.state == {"cycle": "31-Dec", "pending_cycle": None,
+                            "levels": {"main": 0, "extra_gb": 1, "addons": 0},
+                            "main_used": 11.9, "last_summary": "2026-12-06"}
+    assert result.steps[0].state == result.state
+
+
+def test_baseline_before_summary_time_leaves_summary_due():
+    result = rules.run({}, usage(), datetime(2026, 12, 6, 3, 0, tzinfo=TZ), CONFIG)
+    assert "last_summary" not in result.state
+
+
+def test_baseline_with_force_summary_is_still_only_setup():
+    result = rules.run({}, usage(), EARLY, CONFIG, force_summary=True)
+    assert len(result.steps) == 1 and result.steps[0].text.startswith("✅")
+
+
+# --- rising levels (D6, D7) --------------------------------------------------------------
+
+def test_main_crossing_50_sends_one_alert():
+    result = rules.run(state(), usage(main=20.4), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(result)] == ["🟡 Main passed 50% used"]
+    assert result.state["levels"]["main"] == 1
+
+
+def test_jump_to_used_up_lists_every_point():
+    result = rules.run(state(), usage(main=40.0), EARLY, CONFIG)
+    (text,) = texts(result)
+    assert text.splitlines()[:2] == ["⛔ Main used up", "Passed 50, 75, 90 and 100% since the last check."]
+    assert result.state["levels"]["main"] == 4
+
+
+def test_same_level_again_sends_nothing():
+    result = rules.run(state(main=1), usage(main=20.4), EARLY, CONFIG)
+    assert texts(result) == []
+
+
+def test_extra_gb_below_5():
+    result = rules.run(state(), usage(extra_left=4.9), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(result)] == ["🟠 Extra GB: 4.9 GB left (below 5 GB)"]
+    assert result.state["levels"]["extra_gb"] == 2
+
+
+def test_addons_75():
+    result = rules.run(state(), usage(addons=15.2), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(result)] == ["🟠 Add-ons passed 75% used"]
+
+
+def test_alerts_follow_bucket_order_and_states_accumulate():
+    result = rules.run(state(), usage(main=20.4, extra_left=4.9, addons=15.2), EARLY, CONFIG)
+    assert [t.split()[1] for t in texts(result)] == ["Main", "Extra", "Add-ons"]
+    first, second, third = (step.state["levels"] for step in result.steps)
+    assert first == {"main": 1, "extra_gb": 1, "addons": 0}
+    assert second == {"main": 1, "extra_gb": 2, "addons": 0}
+    assert third == {"main": 1, "extra_gb": 2, "addons": 1}
+    assert result.state == result.steps[-1].state
+
+
+# --- lowering levels: any rise counts (D6) ------------------------------------------------
+
+def test_topping_up_extra_gb_rearms_below_2():
+    s = state(extra_gb=3)                                  # was below 2 GB
+    lowered = rules.run(s, usage(extra_left=2.8), EARLY, CONFIG)
+    assert texts(lowered) == []
+    assert lowered.state["levels"]["extra_gb"] == 2
+    again = rules.run(lowered.state, usage(extra_left=1.9), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(again)] == ["🔴 Extra GB: 1.9 GB left (below 2 GB)"]
+
+
+def test_addon_renewal_rearms_silently():
+    renewed = rules.run(state(addons=2), usage(addons=0.2), EARLY, CONFIG)
+    assert texts(renewed) == []
+    assert renewed.state["levels"]["addons"] == 0
+    later = rules.run(renewed.state, usage(addons=15.0), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(later)] == ["🟠 Add-ons passed 75% used"]
+
+
+# --- missing buckets (D6, D16) --------------------------------------------------------------
+
+def test_missing_extra_gb_is_forgotten_and_alerts_when_back():
+    gone = rules.run(state(), usage(extra_left=None), EARLY, CONFIG)
+    assert texts(gone) == []
+    assert "extra_gb" not in gone.state["levels"]
+    back = rules.run(gone.state, usage(extra_left=5.0), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(back)] == ["🟡 Extra GB: 5.0 GB left (below 10 GB)"]
+
+
+def test_missing_main_keeps_its_level_and_used():
+    s = state(main=2)
+    s["main_used"] = 30.0
+    result = rules.run(s, usage(main=None), EARLY, CONFIG)
+    assert texts(result) == []
+    assert result.state["levels"]["main"] == 2
+    assert result.state["main_used"] == 30.0
+
+
+def test_bonus_never_alerts():
+    assert texts(rules.run(state(), usage(bonus=1.7), EARLY, CONFIG)) == []
+    assert "bonus" not in rules.run(state(), usage(), EARLY, CONFIG).state["levels"]
+
+
+def test_untracked_buckets_are_ignored():
+    config = {**CONFIG, "buckets": ["main", "bonus"]}
+    assert texts(rules.run(state(), usage(extra_left=1.0, addons=20.0), EARLY, config)) == []
+
+
+# --- purity and bookkeeping (D19) -------------------------------------------------------------
+
+def test_run_does_not_mutate_input_and_keeps_unknown_keys():
+    s = state()
+    s["last_ok"] = "2026-12-06T05:05:00+05:30"
+    before = copy.deepcopy(s)
+    result = rules.run(s, usage(main=20.4), EARLY, CONFIG)
+    assert s == before
+    assert result.state["last_ok"] == "2026-12-06T05:05:00+05:30"
+
+
+def test_main_used_is_updated():
+    assert rules.run(state(), usage(main=12.5), EARLY, CONFIG).state["main_used"] == 12.5
+
+
+# --- data age (D15) ----------------------------------------------------------------------------
+
+def test_old_data_adds_as_of_to_alert_headline():
+    old = rules.run(state(), usage(addons=15.2, reported_at=EARLY - timedelta(hours=3)), EARLY, CONFIG)
+    assert texts(old)[0].splitlines()[0] == "🟠 Add-ons passed 75% used · as of 03:00"
+    fresh = rules.run(state(), usage(addons=15.2, reported_at=EARLY - timedelta(hours=1)), EARLY, CONFIG)
+    assert texts(fresh)[0].splitlines()[0] == "🟠 Add-ons passed 75% used"
