@@ -5,12 +5,14 @@ Decisions are numbered as in specs/2026-12-12-phase-3a-rules/requirements.md.
 
 import copy
 from dataclasses import dataclass
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from slt_alert import messages
 
 STALE_AFTER = timedelta(hours=2)   # D15: mention the data's age past this
+NEW_MONTH_WAIT = timedelta(hours=6)   # D13: accept a new date even if used never dropped
+USED_DROP = 0.01                       # GB; ignores float noise
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,33 @@ def _baseline(usage, local_now, config, as_of):
     return Result([Step(text, state)], state)
 
 
+def _new_month(base, usage, main, local_now):
+    """True when a new month starts (D13). May record or clear base["pending_cycle"].
+
+    A new month needs Main's end date to change AND Main used to drop; if only the date changed,
+    wait, and accept anyway NEW_MONTH_WAIT after the new date was first seen.
+    """
+    expiry, stored = usage.expiry, base.get("cycle")
+    if expiry is None:
+        return False
+    if stored is None:
+        base["cycle"] = expiry          # first time the end date is known: nothing to compare
+        return False
+    if expiry == stored:
+        base["pending_cycle"] = None
+        return False
+    if main is None:
+        return False                    # can't see whether used dropped; decide next check
+    previous = base.get("main_used")
+    if previous is not None and main.used_gb < previous - USED_DROP:
+        return True
+    pending = base.get("pending_cycle") or {}
+    if pending.get("expiry") == expiry:
+        return local_now - datetime.fromisoformat(pending["since"]) >= NEW_MONTH_WAIT
+    base["pending_cycle"] = {"expiry": expiry, "since": local_now.isoformat()}
+    return False
+
+
 def _summary_time(config):
     hours, minutes = config["summary"]["after"].split(":")
     return time(int(hours), int(minutes))
@@ -84,7 +113,10 @@ def run(state, usage, now, config, force_summary=False):
 
     by_key, alerting = _tracked(usage, config)
     base = copy.deepcopy(state)
+    new_month = _new_month(base, usage, by_key.get("main"), local_now)
     levels = dict(base.get("levels") or {})
+    if new_month:
+        levels["main"] = 0   # Main's warnings start again (D13)
 
     # Warnings (D6, D7): compare each bucket's level with the stored one.
     alerts = []   # (key, new level, text)
@@ -109,6 +141,12 @@ def run(state, usage, now, config, force_summary=False):
         base["main_used"] = by_key["main"].used_gb
 
     steps, current = [], base
+    if new_month:
+        current = copy.deepcopy(current)
+        current["cycle"] = usage.expiry
+        current["pending_cycle"] = None
+        current["levels"]["main"] = 0
+        steps.append(Step(messages.new_month(usage.cycle_end, today), current))
     for key, new_level, text in alerts:
         current = copy.deepcopy(current)
         current["levels"][key] = new_level

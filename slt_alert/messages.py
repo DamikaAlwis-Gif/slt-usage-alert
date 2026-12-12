@@ -228,6 +228,13 @@ def alert(key, bucket, passed, usage, today, as_of=None):
     return "\n".join(line for line in lines if line)
 
 
+def new_month(cycle_end, today):
+    """'🔄 New billing cycle: ends 31 Jan (31 days). Alerts start again.' (message-formats §4)."""
+    if cycle_end is None:
+        return "🔄 New billing cycle. Alerts start again."
+    return f"🔄 New billing cycle: ends {short_date(cycle_end)} ({days(cycle_end, today)}). Alerts start again."
+
+
 def _points_text(key, config):
     measure, points = points_for(key, config)
     label = {"main": "Main", "extra_gb": "Extra GB", "addons": "Add-ons"}[key]

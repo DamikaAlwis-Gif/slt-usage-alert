@@ -328,3 +328,11 @@ def test_summary_header_shows_old_data_age():
     when = datetime(2026, 12, 6, 3, 0, tzinfo=TZ)
     assert messages.summary(usage, DUMP_DAY, CONFIG, as_of=when).splitlines()[0] == (
         "📊 SLT data · Sun 6 Dec · as of 03:00")
+
+
+# --- new month (Phase 3a, D13) -------------------------------------------------------------
+
+def test_new_month_message():
+    assert messages.new_month(date(2027, 1, 31), date(2027, 1, 1)) == (
+        "🔄 New billing cycle: ends 31 Jan (30 days). Alerts start again.")
+    assert messages.new_month(None, date(2027, 1, 1)) == "🔄 New billing cycle. Alerts start again."

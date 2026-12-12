@@ -243,3 +243,85 @@ def test_summary_comes_after_alerts():
     assert [t[:1] for t in texts(result)] == ["🟡", "📊"]
     assert result.steps[1].state["levels"]["main"] == 1
     assert result.steps[0].state.get("last_summary") == "2026-12-05"
+
+
+# --- new month (D13) ---------------------------------------------------------------------------
+
+JAN1 = datetime(2027, 1, 1, 0, 5, tzinfo=TZ)
+
+
+def jan(main_used, expiry="31-Jan"):
+    end = {"31-Jan": date(2027, 1, 31), "31-Dec": date(2026, 12, 31)}.get(expiry)
+    return Usage([Bucket("main", "Main", 40.0, main_used)], expiry, end)
+
+
+def december_end():
+    """Main used up in December; summary already sent on 1 Jan so it stays out of the way."""
+    return {"cycle": "31-Dec", "pending_cycle": None, "levels": {"main": 4},
+            "main_used": 40.0, "last_summary": "2027-01-01"}
+
+
+def test_new_month_when_date_changes_and_used_drops():
+    result = rules.run(december_end(), jan(0.2), JAN1, CONFIG)
+    assert texts(result) == ["🔄 New billing cycle: ends 31 Jan (30 days). Alerts start again."]
+    assert result.state["cycle"] == "31-Jan"
+    assert result.state["pending_cycle"] is None
+    assert result.state["levels"]["main"] == 0
+    assert result.state["main_used"] == 0.2
+
+
+def test_date_changed_but_used_not_reset_waits():
+    waiting = rules.run(december_end(), jan(40.0), JAN1, CONFIG)
+    assert texts(waiting) == []
+    assert waiting.state["cycle"] == "31-Dec"
+    assert waiting.state["levels"]["main"] == 4
+    assert waiting.state["pending_cycle"] == {"expiry": "31-Jan", "since": JAN1.isoformat()}
+    reset = rules.run(waiting.state, jan(0.3), JAN1 + timedelta(hours=1), CONFIG)
+    assert texts(reset) == ["🔄 New billing cycle: ends 31 Jan (30 days). Alerts start again."]
+    assert reset.state["pending_cycle"] is None
+
+
+def test_waiting_keeps_the_first_seen_time():
+    waiting = rules.run(december_end(), jan(40.0), JAN1, CONFIG)
+    still = rules.run(waiting.state, jan(40.0), JAN1 + timedelta(hours=2), CONFIG)
+    assert still.state["pending_cycle"]["since"] == JAN1.isoformat()
+
+
+def test_new_month_accepted_after_six_hours_anyway():
+    waiting = rules.run(december_end(), jan(40.0), JAN1, CONFIG)
+    late = rules.run(waiting.state, jan(40.0), JAN1 + timedelta(hours=6), CONFIG)
+    assert texts(late)[0].startswith("🔄 New billing cycle")
+    assert late.state["cycle"] == "31-Jan"
+
+
+def test_used_drop_without_date_change_is_not_a_new_month():
+    s = december_end()
+    s["levels"]["main"], s["main_used"] = 2, 30.0
+    result = rules.run(s, jan(5.0, expiry="31-Dec"), JAN1, CONFIG)
+    assert texts(result) == []
+    assert result.state["levels"]["main"] == 0
+    assert result.state["cycle"] == "31-Dec"
+
+
+def test_null_expiry_keeps_the_cycle():
+    result = rules.run(december_end(), jan(0.2, expiry=None), JAN1, CONFIG)
+    assert texts(result) == []
+    assert result.state["cycle"] == "31-Dec"
+
+
+def test_unknown_stored_cycle_is_filled_in_silently():
+    s = december_end()
+    s["cycle"] = None
+    result = rules.run(s, jan(0.2), JAN1, CONFIG)
+    assert texts(result) == []
+    assert result.state["cycle"] == "31-Jan"
+
+
+def test_new_month_then_main_alert_in_the_same_check():
+    result = rules.run(december_end(), jan(21.0), JAN1, CONFIG)
+    assert [t.splitlines()[0] for t in texts(result)] == [
+        "🔄 New billing cycle: ends 31 Jan (30 days). Alerts start again.",
+        "🟡 Main passed 50% used",
+    ]
+    assert result.steps[0].state["levels"]["main"] == 0
+    assert result.steps[1].state["levels"]["main"] == 1
