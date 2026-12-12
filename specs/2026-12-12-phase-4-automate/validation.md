@@ -7,7 +7,7 @@ done on `main` after merge (D13); roadmap 4.4 is ticked only when it is complete
 
 ### 1. Tests pass
 
-- [ ] `.venv/bin/pytest` is green and includes:
+- [x] `.venv/bin/pytest` is green and includes:
       - kinds (plan 2.1): `login`, `gateway` (5xx and connection error), `timeout`, `unexpected`;
       - health (plan 2.1): the Mon 09:05 → Wed 09:05 timeline (first failure silent, alert at
         24 h, not again within 24 h, again after 24 h); recovery silent and clears
@@ -21,19 +21,19 @@ done on `main` after merge (D13); roadmap 4.4 is ticked only when it is complete
       - run report (plan 3.1): both line shapes appended to `GITHUB_STEP_SUMMARY`; nothing when unset;
       - workflow (plan 4.1): cron, inputs, concurrency, permissions, timeout, env names, restore and
         save steps with `always()` and `run_attempt` in the key.
-- [ ] Tests make no network calls.
+- [x] Tests make no network calls.
 - [ ] CI (`tests.yml`) is green on the pull request.
 
 ### 2. Manual run checks (local, before merge)
 
-- [ ] A local dry run still works and doesn't ping (no `HEALTHCHECK_URL` in `.env`):
+- [x] A local dry run still works and doesn't ping (no `HEALTHCHECK_URL` in `.env`):
       ```
       $ .venv/bin/python -m slt_alert.main --dry-run --now
       📊 SLT data · Sat 12 Dec
       ...
       ```
-      (numbers as on the day; no `Ping failed` line).
-- [ ] A local dry run with a wrong `SLT_PASSWORD` (set for that one command only) exits 0 and
+      (numbers as on the day; no `Ping failed` line). Done 12 Dec: summary printed, exit 0.
+- [x] A local dry run with a wrong `SLT_PASSWORD` (set for that one command only) exits 0 and
       prints no secret:
       ```
       $ SLT_PASSWORD=wrong .venv/bin/python -m slt_alert.main --dry-run; echo "exit $?"
@@ -48,27 +48,28 @@ done on `main` after merge (D13); roadmap 4.4 is ticked only when it is complete
 
 ### 3. No secrets tracked
 
-- [ ] No new fixture files: `git diff --stat main -- tests/fixtures` prints nothing.
-- [ ] `git log -p --format= main..` shows no `.env` value and no `hc-ping.com/` UUID (only the
-      placeholder `<uuid>` in `.env.example` and the specs).
-- [ ] `check.yml` takes every secret from `${{ secrets.… }}` and prints none (no `echo` of env).
+- [x] No new fixture files: `git diff --stat main -- tests/fixtures` prints nothing.
+- [x] `git log -p --format= main..` shows no `.env` value and no `hc-ping.com/` UUID (only the
+      placeholder `<uuid>` in `.env.example` and the specs, and `0000-secret-uuid` in the tests)
+      (12 Dec: 0 matches for all six values).
+- [x] `check.yml` takes every secret from `${{ secrets.… }}` and prints none (no `echo` of env).
 
 ### 4. Housekeeping
 
-- [ ] `specs/message-formats.md` §5 says `rules.py` decides and lists the four reasons; the run
+- [x] `specs/message-formats.md` §5 says `rules.py` decides and lists the four reasons; the run
       report section exists.
-- [ ] `specs/architecture.md` failure table matches *Exit and output* in `requirements.md`.
-- [ ] `specs/tech-stack.md` lists `HEALTHCHECK_URL` and healthchecks.io.
-- [ ] `specs/roadmap.md` 4.3 reworded; no "Monitoring the live runs" line under *Later*.
-- [ ] The backlog file points to D1.
-- [ ] Boundaries: `grep -n "Can't read SLT\|login rejected\|sent .* message" slt_alert/*.py`
+- [x] `specs/architecture.md` failure table matches *Exit and output* in `requirements.md`.
+- [x] `specs/tech-stack.md` lists `HEALTHCHECK_URL` and healthchecks.io.
+- [x] `specs/roadmap.md` 4.3 reworded; no "Monitoring the live runs" line under *Later*.
+- [x] The backlog file points to D1.
+- [x] Boundaries: `grep -n "Can't read SLT\|login rejected\|sent .* message" slt_alert/*.py`
       finds text only in `messages.py`; `grep -n "requests\.\|session\." slt_alert/rules.py slt_alert/messages.py`
       finds nothing.
-- [ ] No new dependency: `git diff main -- requirements*.txt` is empty.
+- [x] No new dependency: `git diff main -- requirements*.txt` is empty.
 
 ### 5. Ready to merge
 
-- [ ] Any decision changed during the work is recorded in `requirements.md`.
+- [x] Any decision changed during the work is recorded in `requirements.md`.
 - [ ] PR merged into `main`.
 
 ## After go-live (on `main`)

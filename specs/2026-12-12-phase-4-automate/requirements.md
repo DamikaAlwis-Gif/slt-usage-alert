@@ -182,3 +182,12 @@ def write_report(env, line) -> None                                 # D11; GITHU
 - If healthchecks.io can't alert on Telegram (H4), its email alert is used; no code change.
 - G6: if GitHub ever disables the private repo's schedule, the dead-man alert (D1) is how it
   shows.
+
+## Changes during the work
+
+- **Interfaces:** `messages.run_report` takes `config` (for the bucket order) and the delivered
+  count, `kind` last; `messages.read_failed(kind)` builds the `/log` body; `main.write_report`
+  writes the line. No decision changed.
+- **Tests updated, not weakened:** a second run with nothing to send now saves the new `last_ok`
+  (D3), so `test_second_run_sends_nothing_and_leaves_state_alone` became
+  `…_and_only_updates_last_ok`; the two "failed read exits 1" tests became exit-0 tests (D6).
