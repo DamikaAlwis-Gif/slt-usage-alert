@@ -175,3 +175,112 @@ def test_missing_expiry_gives_none(value):
 def test_unreadable_expiry_fails():
     with pytest.raises(slt.SltError, match="expiry_date"):
         slt.parse(with_expiry("someday"), DUMP_DAY)
+
+
+# --- add-ons by name (Phase 3b D1, D2, D5) ----------------------------------
+
+ADDONS_REAL = json.loads((Path(__file__).parent / "fixtures" / "addons_real.json").read_text())
+ADDONS_DAY = date(2026, 12, 12)
+YOUTH = "Youth Add-on (7 days)"
+
+
+def addons_reply(*lines):
+    return {"isSuccess": True, "dataBundle": {"usageDetails": list(lines)}}
+
+
+def addon_line(name=YOUTH, limit="20.0", used="3.6", expiry="18-Dec", unit="GB"):
+    return {"name": name, "limit": limit, "used": used, "volume_unit": unit, "expiry_date": expiry}
+
+
+def test_parse_addons_real_reply():
+    assert slt.parse_addons(copy.deepcopy(ADDONS_REAL), ADDONS_DAY) == [
+        Bucket(f"addon:{YOUTH}", YOUTH, 20.0, 3.6, renews=date(2026, 12, 18)),
+    ]
+
+
+def test_parse_addons_converts_mb_and_skips_null_and_zero_limit():
+    reply = addons_reply(addon_line(name="Video", limit="2048", used="512", unit="MB"),
+                         addon_line(name="Zero", limit="0.0"),
+                         addon_line(name="Null", limit=None, used=None) | {"volume_unit": "GB"})
+    reply["dataBundle"]["usageDetails"][2] = None
+    assert slt.parse_addons(reply, ADDONS_DAY) == [
+        Bucket("addon:Video", "Video", 2.0, 0.5, renews=date(2026, 12, 18)),
+    ]
+
+
+@pytest.mark.parametrize("details", [[], None])
+def test_parse_addons_empty_list(details):
+    assert slt.parse_addons({"isSuccess": True, "dataBundle": {"usageDetails": details}},
+                            ADDONS_DAY) == []
+
+
+def test_parse_addons_trims_the_name():
+    [bucket] = slt.parse_addons(addons_reply(addon_line(name=f"  {YOUTH} ")), ADDONS_DAY)
+    assert (bucket.key, bucket.label) == (f"addon:{YOUTH}", YOUTH)
+
+
+def test_same_name_add_ons_are_separate_lines_ordered_by_renewal():
+    reply = addons_reply(addon_line(expiry="21-Dec", used="1.0"),
+                         addon_line(name="Gaming", expiry="20-Dec"),
+                         addon_line(expiry=None, used="2.0"),
+                         addon_line(expiry="18-Dec", used="9.0"))
+    buckets = slt.parse_addons(reply, ADDONS_DAY)
+    assert [(b.key, b.label, b.used_gb, b.renews) for b in buckets] == [
+        (f"addon:{YOUTH}", YOUTH, 9.0, date(2026, 12, 18)),
+        (f"addon:{YOUTH} #2", f"{YOUTH} #2", 1.0, date(2026, 12, 21)),
+        (f"addon:{YOUTH} #3", f"{YOUTH} #3", 2.0, None),
+        ("addon:Gaming", "Gaming", 3.6, date(2026, 12, 20)),
+    ]
+
+
+@pytest.mark.parametrize("expiry, today, renews", [
+    ("18-Dec", date(2026, 12, 12), date(2026, 12, 18)),
+    ("18-Dec", date(2026, 12, 18), date(2026, 12, 18)),     # today counts
+    ("18-Dec", date(2026, 12, 19), date(2027, 12, 18)),     # next on or after today (D5)
+    ("01-Jan", date(2026, 12, 28), date(2027, 1, 1)),
+    ("31-Feb", date(2026, 12, 12), None),
+    ("soon", date(2026, 12, 12), None),
+    ("", date(2026, 12, 12), None),
+    (None, date(2026, 12, 12), None),
+])
+def test_parse_addons_renewal_year(expiry, today, renews):
+    [bucket] = slt.parse_addons(addons_reply(addon_line(expiry=expiry)), today)
+    assert bucket.renews == renews
+
+
+@pytest.mark.parametrize("reply", [
+    {"isSuccess": True},
+    {"isSuccess": True, "dataBundle": None},
+    {"isSuccess": True, "dataBundle": {"usageDetails": "nope"}},
+    addons_reply(addon_line(used="lots")),
+    addons_reply(addon_line(unit="TB")),
+    [],
+])
+def test_parse_addons_bad_reply_raises(reply):
+    with pytest.raises(slt.SltError):
+        slt.parse_addons(reply, ADDONS_DAY)
+
+
+def test_with_addons_replaces_the_total_in_its_place():
+    usage = slt.parse(real(), DUMP_DAY)
+    named = [Bucket(f"addon:{YOUTH}", YOUTH, 20.0, 13.4, renews=date(2026, 12, 12)),
+             Bucket("addon:Gaming", "Gaming", 5.0, 1.0)]
+    merged = slt.with_addons(usage, named)
+    assert [b.key for b in merged.buckets] == ["main", "extra_gb", f"addon:{YOUTH}", "addon:Gaming", "bonus"]
+    assert merged.addons_failed is False
+    assert (merged.expiry, merged.cycle_end, merged.reported_at) == (
+        usage.expiry, usage.cycle_end, usage.reported_at)
+
+
+def test_with_addons_without_a_total_appends_and_empty_list_drops_it():
+    usage = slt.parse(real(), DUMP_DAY)
+    assert [b.key for b in slt.with_addons(usage, []).buckets] == ["main", "extra_gb", "bonus"]
+    no_total = slt.Usage([b for b in usage.buckets if b.key != "addons"], usage.expiry, usage.cycle_end)
+    one = [Bucket("addon:Gaming", "Gaming", 5.0, 1.0)]
+    assert [b.key for b in slt.with_addons(no_total, one).buckets] == ["main", "extra_gb", "bonus", "addon:Gaming"]
+
+
+def test_usage_addons_failed_defaults_false_and_bucket_renews_none():
+    usage = slt.parse(real(), DUMP_DAY)
+    assert usage.addons_failed is False
+    assert all(b.renews is None for b in usage.buckets)

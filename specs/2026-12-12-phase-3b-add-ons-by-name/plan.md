@@ -24,7 +24,7 @@ group 5 needs the renewal (D12).
 
 ## 2. Add-ons read (roadmap 3.8)
 
-2.1 Write tests first in `tests/test_parse.py` (`parse_addons`) and `tests/test_main.py`:
+2.1 Write tests first in `tests/test_parse.py` (`parse_addons`, `with_addons`):
     - `addons_real.json` → one bucket `addon:Youth Add-on (7 days)`, label `Youth Add-on (7 days)`,
       20.0 / 3.6 GB, `renews` = 18 Dec 2026 (today 12 Dec);
     - MB values converted; null and zero-limit entries skipped; empty list → `[]`;
@@ -33,14 +33,12 @@ group 5 needs the renewal (D12).
     - `expiry_date` `01-Jan` on 28 Dec → 1 Jan next year; `18-Dec` on 19 Dec → 18 Dec next year;
       unreadable → `renews=None` (D5);
     - no `dataBundle` or non-numeric `used` → `SltError`;
-    - `read_usage`: list OK → usage has the `addon:*` buckets and no `addons` total,
-      `addons_failed=False`; `get_vas_bundles` raises (gateway) → usage keeps the `addons` total,
-      `addons_failed=True`, stderr `Add-ons read failed: …`, no secret in it; login failure still
-      `Read failed: …`, exit 1 (D6).
-2.2 Implement `Bucket.renews`, `slt.parse_addons` (D1, D2, D5), `Usage.addons_failed` and the
-    second read in `main.read_usage` (D6). `--dump` unchanged.
+    - `with_addons(usage, addons)` replaces the `addons` total with the named buckets, in its place.
+2.2 Implement `Bucket.renews`, `Usage.addons_failed`, `slt.parse_addons`, `slt.with_addons`
+    (D1, D2, D5). `--dump` unchanged. `main.py` does not read the list yet: that comes with the
+    rules that use it (groups 3 and 4), so every commit keeps a working summary.
 2.3 `pytest` green.
-2.4 Commit: "Read add-ons by name (Phase 3.8)".
+2.4 Commit: "Parse add-ons by name (Phase 3.8)".
 
 ## 3. Per-add-on warnings and texts (roadmap 3.9)
 
@@ -57,11 +55,13 @@ group 5 needs the renewal (D12).
     - no message on renewal (D8);
     - suffix: renews in 6 days / tomorrow / today / none; stale data:
       `· renews in 3 days (18 Dec) · as of 11:00` (D11).
-3.2 Implement in `rules.py` (the `addons` entry in `buckets` expands to the `addon:*` buckets;
+3.2 `tests/test_main.py`: the fake MySLT also returns an add-ons reply; a plain run reads it
+    after the usage reply and the summary shows the named line (D1).
+3.3 Implement the second read in `main.read_usage` (success path), and in `rules.py` (the `addons` entry in `buckets` expands to the `addon:*` buckets;
     `points_for` maps `addon:*` to `thresholds.addons`) and `messages.py` (`renews_suffix`,
     add-on alert and line texts) (D3, D4, D7–D9, D11).
-3.3 `pytest` green; `--dry-run` from a hand-edited state shows a named add-on alert.
-3.4 Commit: "Warn per add-on by name (Phase 3.9)".
+3.4 `pytest` green; `--dry-run` from a hand-edited state shows a named add-on alert.
+3.5 Commit: "Warn per add-on by name (Phase 3.9)".
 
 ## 4. Add-ons read failure
 
@@ -74,7 +74,11 @@ group 5 needs the renewal (D12).
       set; Tue 11:05 → none; Wed 10:05 → again (D10);
     - success after failures → `addons_failure` removed, no message (D10);
     - warning order: after alerts, before the summary; Main alerts unaffected by the failure.
-4.2 Implement in `rules.py` and `messages.py` (`addons_failing`) (D6, D10).
+    - `read_usage`: `get_vas_bundles` raises (gateway) → usage keeps the `addons` total,
+      `addons_failed=True`, stderr `Add-ons read failed: …` with no secret; the run continues;
+      a login failure still prints `Read failed: …` and exits 1 (D6).
+4.2 Implement the failure path in `main.read_usage`, and in `rules.py` and `messages.py`
+    (`addons_failing`) (D6, D10).
 4.3 `pytest` green.
 4.4 Commit: "Keep going when the add-ons read fails (Phase 3b)".
 
