@@ -74,3 +74,5 @@ Designed after a real add-on renewal has been captured (first one due 18 Dec).
 - Add-on expiry reminders (`BBVAS/GetDashboardVASBundles`).
 - Interactive `/usage` command (needs an always-on host).
 - Bill-due reminders.
+- Monitoring the live runs (failure emails, dead-man's switch, red vs green on a failed login):
+  to settle in the Phase 4 spec. Discussion: `backlog/2026-12-12-monitoring-live-runs.md`.
