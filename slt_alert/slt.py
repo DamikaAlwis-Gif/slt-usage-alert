@@ -4,6 +4,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -100,24 +101,40 @@ def login(session, client_id, username, password, sleep=time.sleep):
     raise SltError(message, response=_raw(resp))
 
 
-def get_usage(session, client_id, token, subscriber_id, sleep=time.sleep):
-    """Return the raw UsageSummary JSON. Raises SltError unless isSuccess is true."""
+def _read(session, client_id, token, subscriber_id, path, what, sleep):
+    """GET one subscriber endpoint and return its JSON. Raises SltError unless isSuccess is true."""
     resp = _request(
-        session, "GET", "/BBVAS/UsageSummary", what="Usage read", sleep=sleep,
+        session, "GET", path, what=what, sleep=sleep,
         headers={CLIENT_HEADER: client_id, "Authorization": f"Bearer {token}"},
         params={"subscriberID": subscriber_id},
     )
     body = _json(resp)
     if body is None:
-        raise SltError(f"Usage read failed: response is not JSON (HTTP {resp.status_code})",
+        raise SltError(f"{what} failed: response is not JSON (HTTP {resp.status_code})",
                        response=_raw(resp))
     if isinstance(body, dict) and body.get("isSuccess") is True:
         return body
     reason = _scrub(_reason(body) or "isSuccess is not true", [subscriber_id, token])
-    raise SltError(f"Usage read failed (HTTP {resp.status_code}): {reason}", response=_raw(resp))
+    raise SltError(f"{what} failed (HTTP {resp.status_code}): {reason}", response=_raw(resp))
 
 
-MASK_KEYS = {"accessToken", "refreshToken", "user_id", "subscriberID"}
+def get_usage(session, client_id, token, subscriber_id, sleep=time.sleep):
+    """Return the raw UsageSummary JSON."""
+    return _read(session, client_id, token, subscriber_id, "/BBVAS/UsageSummary", "Usage read", sleep)
+
+
+def get_vas_bundles(session, client_id, token, subscriber_id, sleep=time.sleep):
+    """Return the raw add-ons (VAS bundles) JSON: one usageDetails line per add-on."""
+    return _read(session, client_id, token, subscriber_id,
+                 "/BBVAS/GetDashboardVASBundles", "Add-ons read", sleep)
+
+
+def get_extra_gb(session, client_id, token, subscriber_id, sleep=time.sleep):
+    """Return the raw Extra GB JSON: one usageDetails line per pack."""
+    return _read(session, client_id, token, subscriber_id, "/BBVAS/ExtraGB", "Extra GB read", sleep)
+
+
+MASK_KEYS = {"accessToken", "refreshToken", "user_id", "subscriberID", "subscriptionid"}
 TOP_LEVEL_MASK_KEYS = {"name"}  # only at the top level: usageDetails[].name must survive
 SUBSCRIBER_RE = re.compile(r"94\d{9}")
 
@@ -163,8 +180,8 @@ def mask(data, secrets):
 
 GB_PER_UNIT = {"GB": 1.0, "MB": 1 / 1024}
 
-# (key, label, dataBundle field) in display order. Main comes from the "Standard" line
-# when there is one (D16); no night bucket is produced in v1.
+# (key, label, dataBundle field) in display order. Main comes only from the "Standard" line
+# (Phase 1 D16, Phase 3a D16); no night bucket is produced in v1.
 SOURCES = (
     ("main", "Main", "my_package_summary"),
     ("extra_gb", "Extra GB", "extra_gb_data_summary"),
@@ -195,6 +212,7 @@ class Usage:
     buckets: list
     expiry: str | None       # raw "31-Dec": identifies the billing cycle
     cycle_end: date | None
+    reported_at: datetime | None = None   # when SLT measured the numbers (Phase 3a D15)
 
 
 def _gb(value, unit, where):
@@ -242,6 +260,7 @@ def parse(data, today):
     for key, label, field in SOURCES:
         obj, where = bundle.get(field), field
         if key == "main":
+            obj = None  # only the Standard line; never the package total (Phase 3a D16)
             for i, line in enumerate(details):
                 if str(line.get("name", "")).strip().lower() == MAIN_LINE:
                     obj, where = line, f"usageDetails[{i}]"
@@ -251,4 +270,22 @@ def parse(data, today):
             buckets.append(bucket)
 
     expiry = next((line["expiry_date"] for line in details if line.get("expiry_date")), None)
-    return Usage(buckets, expiry, _cycle_end(expiry, today) if expiry else None)
+    reported = bundle.get("reported_time") or (bundle.get("my_package_info") or {}).get("reported_time")
+    return Usage(buckets, expiry, _cycle_end(expiry, today) if expiry else None,
+                 _reported_at(reported))
+
+
+REPORTED_FORMATS = ("%d-%b-%Y %I:%M %p", "%Y-%m-%dT%H:%M:%S")
+LOCAL_TZ = ZoneInfo("Asia/Colombo")  # MySLT times carry no zone (tech-stack.md)
+
+
+def _reported_at(value):
+    """Parse reported_time ("06-Dec-2026 08:06 PM" or "2026-12-12T07:53:00"); None if unreadable."""
+    if not isinstance(value, str):
+        return None
+    for fmt in REPORTED_FORMATS:
+        try:
+            return datetime.strptime(value.strip(), fmt).replace(tzinfo=LOCAL_TZ)
+        except ValueError:
+            continue
+    return None

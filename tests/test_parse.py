@@ -1,6 +1,7 @@
 import copy
 import json
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pytest
@@ -59,19 +60,44 @@ def test_no_night_bucket_and_free_data_skipped():
 
 # --- main source (D16) --------------------------------------------------------
 
-def test_main_falls_back_to_package_summary_without_standard_line():
+def test_no_main_without_standard_line():
+    # Phase 3a D16: never fall back to the 100 GB package total.
     data = real()
     details = data["dataBundle"]["my_package_info"]["usageDetails"]
     details[:] = [d for d in details if d["name"] != "Standard"]
-    assert by_key(slt.parse(data, DUMP_DAY))["main"] == Bucket("main", "Main", 100.0, 12.5)
+    usage = slt.parse(data, DUMP_DAY)
+    assert "main" not in by_key(usage)
+    assert usage.expiry == "31-Dec"  # the Total line still carries the cycle end
 
 
-def test_main_falls_back_when_package_info_is_null():
+def test_no_main_when_package_info_is_null():
     data = real()
     data["dataBundle"]["my_package_info"] = None
     usage = slt.parse(data, DUMP_DAY)
-    assert by_key(usage)["main"] == Bucket("main", "Main", 100.0, 12.5)
+    assert "main" not in by_key(usage)
     assert usage.expiry is None and usage.cycle_end is None
+
+
+# --- reported_time (Phase 3a D15) ----------------------------------------------
+
+def test_reported_at_from_usage_format():
+    usage = slt.parse(real(), DUMP_DAY)
+    assert usage.reported_at == datetime(2026, 12, 6, 20, 6, tzinfo=ZoneInfo("Asia/Colombo"))
+
+
+def test_reported_at_from_iso_format():
+    data = real()
+    data["dataBundle"]["reported_time"] = "2026-12-12T07:53:00"
+    assert slt.parse(data, DUMP_DAY).reported_at == datetime(2026, 12, 12, 7, 53,
+                                                             tzinfo=ZoneInfo("Asia/Colombo"))
+
+
+@pytest.mark.parametrize("value", [None, "", "yesterday", 42])
+def test_reported_at_unreadable_is_none(value):
+    data = real()
+    data["dataBundle"]["reported_time"] = value
+    data["dataBundle"]["my_package_info"]["reported_time"] = value
+    assert slt.parse(data, DUMP_DAY).reported_at is None
 
 
 def test_standard_line_name_match_ignores_case_and_spaces():

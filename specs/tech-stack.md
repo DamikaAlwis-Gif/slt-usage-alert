@@ -31,6 +31,11 @@ Dev only: `pytest`. Nothing else: no frameworks, no database, no Docker.
   kept in a repo variable because it has rotated before)
 - `POST /Account/Login`: form fields `username`, `password`, `channelID=WEB` → `accessToken`
 - `GET /BBVAS/UsageSummary?subscriberID=94XXXXXXXXX`: `Authorization: Bearer <token>`
+- `GET /BBVAS/GetDashboardVASBundles?subscriberID=…`: one `usageDetails` line per add-on
+  (name, limit, used, `expiry_date` = next renewal, `subscriptionid`). Read by `--dump addons`;
+  used for alerts from Phase 3b.
+- `GET /BBVAS/ExtraGB?subscriberID=…`: one `usageDetails` line per 5 GB pack, each with its own
+  `expiry_date`; values are numbers, not strings. Read by `--dump extragb` only.
 
 Known quirks: volumes are strings (`"100.0"`); `errorMessege` is misspelled; check `isSuccess`;
 the gateway may return `{"httpCode":"500","httpMessage":"URL Open error"}`, which means retry;

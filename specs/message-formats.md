@@ -1,186 +1,172 @@
 # Message formats
 
-How every Telegram message looks and where each value comes from. Design only: tasks 2.2
-(summary) and 3.x (rules) implement these. Change this file first if a format changes.
+How every Telegram message looks and where each value comes from. This file is the only home
+for message text: change it first, then `slt_alert/messages.py`. Decisions behind each format
+are in `specs/2026-12-12-phase-3a-rules/requirements.md` (D-numbers below refer to it).
 
 ## General rules
 
 | Topic | Rule |
 | --- | --- |
-| Formatting | Plain text, no `parse_mode`. Nothing to escape, nothing to break. Line breaks and emoji only. |
+| Formatting | Plain text, no `parse_mode`. Line breaks and emoji only. |
 | Language | Short, no greeting, no sign-off. The first line says what the message is about. |
-| GB values | `remaining_gb` always 1 decimal (`37.6 GB`). Limits drop a trailing `.0` (`100 GB`, `2.5 GB`). MB values have already been converted to GB by the parser (1.4). |
-| Tiny remainder | `0 < remaining < 0.05` shows as `<0.1 GB`, so it never reads `0.0 GB` while data is left. |
-| Exactly used up | `remaining_gb == 0` (or below 0, clamped) shows `0.0 GB` and the ⛔ marker. |
-| % used | Computed by us: `used / limit × 100`, **rounded down** to a whole number, capped at 100. Rounding down means `100%` only appears when the bucket is really used up, so it matches the 100% threshold. (SLT's own `percentage` field is ignored.) |
-| Dates | Local SLST. Day + short month: `31 Dec`. With weekday where it is "today": `Sat 5 Dec`. Times are 24 h `07:05`. |
-| Days left | `26 days`, `1 day`, `today` (reset date is today). |
-| Bucket order | Order of `buckets` in `config.yaml`: Main, Night, Extra GB, Add-ons, Bonus. |
-| Bucket labels | From `Bucket.label` (architecture.md data model). |
+| Messages | Each alert is its own short message (1–3 lines); the summary is the only long one. |
+| GB values | GB left is rounded **once** to 1 decimal and that value is used for both the text and the warning (`37.6 GB`) (D9). Limits drop a trailing `.0` (`100 GB`, `1.7 GB`). MB values are converted to GB by the parser. |
+| Tiny remainder | `0 < left < 0.05` shows as `<0.1 GB`, so it never reads `0.0 GB` while data is left. |
+| Used up | GB left `≤ 0` shows `0.0 GB` and ⛔. |
+| % used | `used / limit × 100`, rounded down, capped at 100, and at most 99 while any data is left (SLT's own `percentage` field is ignored). |
+| Dates | Local SLST. Day + short month: `31 Dec`. With weekday for "today": `Sat 5 Dec`. Times 24 h `07:05`. |
+| Days left | `26 days`, `1 day`, `today`. |
+| Bucket order | `buckets` in `config.yaml`: Main, Extra GB, Add-ons, Bonus. |
+| Old data | When SLT's `reported_time` is more than 2 h before the check, the summary header and every alert headline end with ` · as of 11:00` (` · as of 11 Dec, 23:00` if not today) (D15). |
 
-### Status emoji (one per bucket line, by % used)
+### Status emoji
 
-| % used | Emoji |
-| --- | --- |
-| 0–49 | 🟢 |
-| 50–74 | 🟡 |
-| 75–89 | 🟠 |
-| 90–99 | 🔴 |
-| 100 (used up) | ⛔ |
+% used (Main, Add-ons, and the summary lines for them and Bonus), fixed bands:
 
-The bands are fixed, not tied to the configured thresholds, so a summary always reads the same.
+| % used | 0–49 | 50–74 | 75–89 | 90–99 | 100 |
+| --- | --- | --- | --- | --- | --- |
+| Emoji | 🟢 | 🟡 | 🟠 | 🔴 | ⛔ |
 
-### Bucket line (shared by summary, set-up and cycle reset)
+GB-left points (Extra GB): point `0` ⛔, `≤ 2` 🔴, `≤ 5` 🟠, otherwise 🟡. The Extra GB summary
+line uses the emoji of its most serious crossed point, 🟢 if none is crossed.
+
+### Bucket lines (summary and set-up)
 
 ```
-🟡 Main: 37.6 of 100 GB left (62% used)
+🟡 Main: 37.6 of 100 GB left (62% used)        ← % buckets: Main, Add-ons, Bonus
+🟡 Extra GB: 6.3 GB left                        ← Extra GB: GB left only (no misleading %)
 ```
 
-`{emoji} {label}: {remaining_gb} of {limit_gb} GB left ({pct_used}% used)`
+- A bucket SLT doesn't report is left out, except **Main**: `Main: not reported this time` (D16).
+- **Bonus** is shown only while it has data left; at 0 its line is left out (D12).
+- No bucket at all: the block is the single line `No data buckets reported by MySLT.`
 
-| Field | Source | Notes |
-| --- | --- | --- |
-| emoji | `Bucket.pct_used` | Table above. |
-| label | `Bucket.label` | |
-| remaining_gb | `Bucket.remaining_gb` = `max(limit − used, 0)` | 1 decimal; `<0.1` rule. |
-| limit_gb | `Bucket.limit_gb` | Trailing `.0` dropped. |
-| pct_used | `Bucket.pct_used` | Rounded down, capped at 100. |
+### Internet left (summary and set-up)
 
-**Missing bucket** (null in the API, so no `Bucket`): the line is left out. A missing bucket
-never prints "0 GB" — that would look like a used-up bucket.
+Internet slows only when Main **and** Extra GB are both finished (SLT uses Main first), so:
 
-**Bucket with `limit_gb == 0`**: treated as missing (no % can be computed). Left out.
+```
+Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
+```
 
-**Bucket at 0 GB left:** `⛔ Add-ons: 0.0 of 10 GB left (100% used)`.
+The sum of the two rounded values. No Extra GB bucket: `Internet left: 28.1 GB (Main)`. Main
+not reported: the line is left out. Add-ons and Bonus are not part of it.
 
 ---
 
 ## 1. Morning summary
 
-Sent once a day, first run at or after `summary.after` (07:00), or with `--now`.
+Sent once a day, first check at or after `summary.after` (07:00), or with `--now`.
 
 ```
-📊 SLT data · Sat 19 Dec
-Cycle ends 31 Dec (12 days)
+📊 SLT data · Sun 6 Dec
+Cycle ends 31 Dec (25 days)
 
-🟡 Main: 37.6 of 100 GB left (62% used)
-🟢 Night: 48.2 of 50 GB left (3% used)
-🟢 Extra GB: 5.0 of 5 GB left (0% used)
-⛔ Add-ons: 0.0 of 10 GB left (100% used)
-🟢 Bonus: 10.0 of 10 GB left (0% used)
+🟢 Main: 28.1 of 40 GB left (29% used)
+🟡 Extra GB: 6.3 GB left
+🟡 Add-ons: 6.6 of 20 GB left (67% used)
 
-⚠️ At 3.3 GB/day, Main runs out around 30 Dec, 1 day before reset.
+Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
+⚠️ At 2.0 GB/day, Main runs out around 20 Dec, 11 days before reset.
 ```
 
-| Field | Source |
-| --- | --- |
-| `Sat 19 Dec` | Run time `now` in `timezone` (config). |
-| `31 Dec` | Cycle end date from `expiry_date` (parser 1.4). |
-| `12 days` | `cycle_end − today`. |
-| bucket lines | All present `Bucket`s, bucket-line format. |
-| forecast line | See below. |
-
-**Cycle end unknown** (no `expiry_date`): the line reads `Cycle end date not reported` and the
-forecast is replaced by `📈 No forecast: cycle end date not reported.`
-
-**All buckets missing** (successful read but nothing usable): the bucket block is the single line
-`No data buckets reported by MySLT.` and the forecast line is left out.
+**Cycle end unknown:** the cycle line reads `Cycle end date not reported` and the forecast is
+`📈 No forecast: cycle end date not reported.` **No buckets:** the block is
+`No data buckets reported by MySLT.` and the Internet-left and forecast lines are left out.
 
 ### Forecast line
 
-Computed by rules 3.6 from the **Main** bucket only:
-`rate = main.used_gb / days_elapsed`, `days_left = main.remaining_gb / rate`.
-`days_elapsed` is time since the cycle started (start = cycle end minus one month; confirmed in 3.6).
-Worked example (summary above): started 30 Nov, 19 days elapsed, 62.4 GB used → 3.3 GB/day;
-37.6 GB left → 11.4 days → runs out 30 Dec, 1 day before the 31 Dec reset.
+From **Main** only: cycle start = cycle end minus one calendar month (day clamped: 31 Dec →
+30 Nov, 31 Mar → 28/29 Feb); `rate = main.used_gb / days_elapsed`,
+`days_left = main.remaining_gb / rate`, run-out = `today + floor(days_left)`.
+Worked example: ends 31 Dec, started 30 Nov, on 19 Dec 62.4 of 100 used → 3.3 GB/day; 37.6 left
+→ 11.4 days → 30 Dec, 1 day before reset.
 
 | Case | Condition | Text |
 | --- | --- | --- |
-| Lasts | runs out on/after the reset date, or `used == 0` | `📈 On track: at 1.1 GB/day, Main lasts until reset (31 Dec).` |
-| Runs out early | run-out date before reset date | `⚠️ At 3.3 GB/day, Main runs out around 30 Dec, 1 day before reset.` |
-| Already used up | `main.remaining_gb == 0` | `⛔ Main is used up, 3 days before reset.` |
-| Too early | `days_elapsed < 1` | `📈 Too early to forecast (first day of the cycle).` |
 | Main missing | no `main` bucket | `📈 No forecast: Main quota not reported.` |
+| Cycle end unknown | no `expiry_date` | `📈 No forecast: cycle end date not reported.` |
+| Already used up | `main.remaining_gb == 0` | `⛔ Main is used up, 3 days before reset.` On the reset day: `⛔ Main is used up; it resets today.` |
+| Too early | `days_elapsed < 1` | `📈 Too early to forecast (first day of the cycle).` |
+| Lasts | run-out on/after the reset date, or `used == 0` | `📈 On track: at 1.1 GB/day, Main lasts until reset (31 Dec).` |
+| Runs out early | run-out before the reset date | `⚠️ At 3.3 GB/day, Main runs out around 30 Dec, 1 day before reset.` |
 
-`rate` is 1 decimal GB/day. "Run-out date" is `today + floor(days_left)`.
-"N days before reset" = `cycle_end − run_out_date`; uses `1 day` for one.
+`rate` has 1 decimal. "N days before reset" = `cycle_end − run_out_date`; `1 day` for one.
 
 ---
 
-## 2. Threshold alert
+## 2. Alerts
 
-Sent when a bucket's % used crosses a threshold not yet fired this cycle. One message per bucket,
-for the **highest** newly crossed threshold only (architecture rule 3).
-
-```
-🟠 Main passed 75% used
-23.0 of 100 GB left (77% used). Cycle ends 31 Dec (26 days).
-```
-
-At 100%:
+Sent when a bucket crosses a warning point it was not past at the last check (D6). One message
+per bucket per check, in bucket order. The headline names the most serious point crossed; when
+more than one was crossed since the last check, the second line lists them all (D7):
 
 ```
-⛔ Add-ons used up
-0.0 of 10 GB left (100% used). Cycle ends 31 Dec (26 days).
+Passed 75, 90 and 100% since the last check.
+Passed 5, 2, 1 and 0 GB left since the last check.
 ```
 
-| Field | Source |
+Every alert says what happens next (D10). `Cycle ends …` is left out when the cycle end is
+unknown, and `until 31 Dec` becomes `until the cycle resets`.
+
+### Main (% used: 50, 75, 90, 100)
+
+| Case | Message |
 | --- | --- |
-| emoji | Status emoji for the **threshold** value (75 → 🟠, 100 → ⛔). |
-| `Main` | `Bucket.label` |
-| `75%` | Highest newly crossed threshold (`thresholds.default` or `thresholds.per_bucket[key]`). |
-| second line | Bucket-line values without the emoji/label; current `pct_used` may be above the threshold. |
-| cycle part | As in the summary; left out if the cycle end is unknown. |
+| Point, Extra GB left | `🔴 Main passed 90% used` / `4.0 of 40 GB left · then Extra GB (6.3 GB). Cycle ends 31 Dec (9 days).` |
+| Point, no Extra GB left | `🟠 Main passed 75% used` / `10.0 of 40 GB left. Internet slows when Main runs out. Cycle ends 31 Dec (16 days).` |
+| Used up, Extra GB left | `⛔ Main used up` / `Now using Extra GB: 6.3 GB left before slowdown. Cycle ends 31 Dec (9 days).` |
+| Used up, no Extra GB left | `⛔ Main used up` / `Internet slowed until 31 Dec, or buy Extra GB.` |
 
-**Several buckets cross in one run:** one message each, in bucket order.
-**Missing bucket:** no alert (nothing to compare). **0 GB left:** the "used up" variant.
+### Extra GB (GB left: 10, 5, 2, 1, 0)
+
+"Below N" means GB left < N; "used up" means GB left is 0. The second line depends on Main:
+
+| Case | Message |
+| --- | --- |
+| Point, Main has data | `🟠 Extra GB: 4.8 GB left (below 5 GB)` / `Main still has 28.1 GB left.` |
+| Point, Main used up | `🔴 Extra GB: 0.9 GB left (below 1 GB)` / `Internet slows when it runs out.` |
+| Used up, Main has data | `⛔ Extra GB used up` / `Main still has 28.1 GB left.` |
+| Used up, Main used up | `⛔ Extra GB used up` / `Internet slowed until 31 Dec, or buy a pack.` |
+
+Main not reported: no second line.
+
+### Add-ons, one total (% used: 75, 100)
+
+The add-on works only for certain apps, so it never affects normal internet:
+
+| Case | Message |
+| --- | --- |
+| Point | `🟠 Add-ons passed 75% used` / `5.0 of 20 GB left. Only add-on apps are affected.` |
+| Used up | `⛔ Add-ons used up` / `Only add-on apps are affected; normal internet continues.` |
+
+Bonus never alerts (summary only).
 
 ---
 
 ## 3. Night data available
 
-Sent once a night, first run inside `night.start`–`night.end` (00:00–07:00), only if night data remains.
-
-```
-🌙 Night data on until 07:00: 48.2 of 50 GB left.
-```
-
-| Field | Source |
-| --- | --- |
-| `07:00` | `night.end` (config). |
-| GB values | The `night` `Bucket`. |
-
-**Night bucket missing:** not sent. **0 GB left:** not sent (rule 3.4 requires remaining > 0).
+Not in v1: the account has no night bucket (roadmap "Later").
 
 ---
 
-## 4. Cycle reset
+## 4. New billing cycle
 
-Sent when a new billing cycle is detected (expiry changed, or Main used dropped).
+Sent first in the check where a new month is detected (D13):
 
 ```
-🔄 New billing cycle
-Ends 31 Jan (31 days). Threshold alerts start again.
-
-🟢 Main: 99.2 of 100 GB left (0% used)
-🟢 Night: 50.0 of 50 GB left (0% used)
-🟢 Extra GB: 5.0 of 5 GB left (0% used)
+🔄 New billing cycle: ends 31 Jan (31 days). Alerts start again.
 ```
 
-| Field | Source |
-| --- | --- |
-| `31 Jan`, `31 days` | New cycle end date. If unknown: `Ends: not reported. Threshold alerts start again.` |
-| bucket lines | Present `Bucket`s, bucket-line format; missing buckets left out. |
-
-No forecast line (too early in the cycle). If thresholds are already crossed in the new cycle
-(unlikely), the normal threshold alerts follow in the same run.
+Cycle end unknown: `🔄 New billing cycle. Alerts start again.` The next summary has the details.
 
 ---
 
 ## 5. Health alert
 
 Sent by `main.py` when a read fails and the last successful read is more than
-`health.alert_after_hours` (24 h) ago, at most once per 24 h.
+`health.alert_after_hours` (24 h) ago, at most once per 24 h. Built in roadmap 4.3.
 
 ```
 ⚠️ Can't read SLT usage
@@ -193,47 +179,43 @@ Checks continue every hour.
 | --- | --- |
 | `26 h` | `now − state.last_ok`, whole hours, rounded down. |
 | `Thu 3 Dec, 05:05` | `state.last_ok` in local time. |
-| `login rejected` | Category of the current run's failure, from `main.py`: `login rejected`, `MySLT gateway error`, `timeout`, `unexpected response`. Never the raw response body or any secret. |
+| `login rejected` | Failure category from `main.py`: `login rejected`, `MySLT gateway error`, `timeout`, `unexpected response`. Never the raw body or a secret. |
 
-**Never read successfully** (`last_ok` is null): second line becomes `No successful read since setup.`
-How this case is triggered is decided in 4.3.
-
-There is no "recovered" message in v1: the next morning summary shows that reads work again.
+Never read successfully: the second line becomes `No successful read since setup.`
 
 ---
 
 ## 6. First-run "set up"
 
-Sent on a run with no state (first run, or the Actions cache was lost). Replaces the morning
-summary for that run; thresholds already crossed are recorded as fired without separate alerts.
+Sent instead of everything else on a check with no state (first run, or the saved state was
+lost). Points already passed are recorded without alerts (D11).
 
 ```
 ✅ SLT usage alerts running
 Tracking started (first run, or saved state was lost).
-Summary every morning after 07:00. Alerts at 50, 75, 90, 100% used.
-Add-ons alerts at 90, 100% used.
+Summary every morning after 07:00. Main alerts at 50, 75, 90, 100% used.
+Extra GB alerts at 10, 5, 2, 1, 0 GB left. Add-ons alerts at 75, 100% used.
 
-Cycle ends 31 Dec (26 days)
-🟡 Main: 37.6 of 100 GB left (62% used)
-🟢 Night: 48.2 of 50 GB left (3% used)
-⛔ Add-ons: 0.0 of 10 GB left (100% used)
+Cycle ends 31 Dec (25 days)
+🟢 Main: 28.1 of 40 GB left (29% used)
+🟡 Extra GB: 6.3 GB left
+🟡 Add-ons: 6.6 of 20 GB left (67% used)
 
-Already passed this cycle (no alerts): Main 50%, Add-ons 100%.
+Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
+Already passed (no alerts): Extra GB below 10 GB.
 ```
 
 | Field | Source |
 | --- | --- |
-| `07:00` | `summary.after` (config). |
-| `50, 75, 90, 100` | `thresholds.default`. |
-| `Add-ons alerts at …` | One line per `thresholds.per_bucket` entry; none if empty. |
-| cycle line, bucket lines | As in the summary. |
-| `Already passed …` | Highest crossed threshold per bucket, bucket order. Line left out if none. |
+| `07:00` | `summary.after`. |
+| alert points | `thresholds.main`, `thresholds.extra_gb_left`, `thresholds.addons`, for the buckets in `buckets`. |
+| `Already passed …` | Most serious crossed point per bucket, bucket order: `Main 50%`, `Extra GB below 10 GB`, `Extra GB used up`, `Add-ons 100%`. Line left out if none. |
 
-The forecast line is left out to keep the message short; the next morning summary has it.
-**All buckets missing:** bucket block is `No data buckets reported by MySLT.`
+No forecast line; the next morning summary has it.
 
 ---
 
 ## Not in v1
 
-Evening heads-up, add-on expiry reminders, recovery notice after a health alert, bill reminders.
+Night data alert, evening heads-up, add-on expiry reminders, recovery notice after a health
+alert, bill reminders. Add-ons by name with renewal dates: Phase 3b.

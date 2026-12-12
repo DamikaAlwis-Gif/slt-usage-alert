@@ -19,7 +19,7 @@ slt-usage-alert/
 ├── specs/                    # this constitution + feature specs
 ├── slt_alert/
 │   ├── slt.py                # MySLT client: login, usage, retries; parse → buckets
-│   ├── rules.py              # pure functions: state + buckets + now → (messages, new state)
+│   ├── rules.py              # pure functions: state + usage + now → messages, each with its state
 │   ├── messages.py           # pure text building for every message format
 │   ├── telegram.py           # sendMessage
 │   ├── state.py              # load/save state.json
@@ -27,7 +27,7 @@ slt-usage-alert/
 ├── tests/                    # pytest, no network; fixtures = sample API responses
 ├── config.yaml
 ├── requirements.txt
-└── .github/workflows/check.yml
+└── .github/workflows/        # tests.yml (CI); check.yml (hourly run, Phase 4)
 ```
 
 ## Modules and boundaries
@@ -35,56 +35,26 @@ slt-usage-alert/
 | Module | Responsibility | Depends on | Pure? |
 | --- | --- | --- | --- |
 | `slt.py` | HTTP to MySLT; retry gateway 500 (3 tries, 2 s/4 s backoff); turn the response into `Bucket`s | `requests` | Parse: yes. Fetch: no |
-| `rules.py` | All decisions: thresholds, summary, night, reset, forecast, first-run baseline | nothing | **Yes**: all behaviour is unit-tested here |
+| `rules.py` | All decisions: warnings, summary, new month, forecast, first-run baseline | nothing | **Yes**: all behaviour is unit-tested here |
 | `messages.py` | Turn buckets, dates and state into message text (`message-formats.md`); no decisions | nothing | **Yes** |
 | `telegram.py` | Send one text message; raise if not `ok` | `requests` | No |
 | `state.py` | Read/write `state.json`; missing file → empty state | stdlib | No |
-| `main.py` | Load config/env → fetch → rules → send → save; flags `--now`, `--dry-run`, `--dump` | all | No |
+| `main.py` | Load config/env/state → fetch → rules → send each message → save after each; flags `--now`, `--dry-run`, `--dump` | all | No |
 
 Rule: **only `rules.py` decides anything.** `messages.py` only says what a message reads; the other modules move data in and out.
 
-## Data model
+## Data model, state and rules
 
 ```python
 Bucket(key, label, limit_gb, used_gb)    # remaining_gb, pct_used are derived
+Usage(buckets, expiry, cycle_end, reported_at)
 ```
 
-| Key | Label | Source in `UsageSummary.dataBundle` |
-| --- | --- | --- |
-| `main` | Main | `my_package_info.usageDetails[]` line named `Standard` (the anytime allowance), else `my_package_summary` |
-| `night` | Night | **Not produced in v1.** The real account has no night line; its 60 GB "Free" part is only visible as Total − Standard, and the user chose not to track it (Phase 1, D16). |
-| `extra_gb` | Extra GB | `extra_gb_data_summary` |
-| `addons` | Add-ons | `vas_data_summary` |
-| `bonus` | Bonus | `bonus_data_summary` |
-
-Null buckets and buckets with limit 0 (e.g. `free_data_summary`) are skipped. `MB` values are converted to GB. `expiry_date` gives the cycle end
-date (year inferred).
-
-## State (`state.json`)
-
-```json
-{
-  "cycle": "31-Dec",
-  "fired": { "main": [50, 75], "addons": [100] },
-  "last_summary": "2026-12-05",
-  "last_night": "2026-12-05",
-  "last_ok": "2026-12-05T07:02:11+05:30",
-  "last_health": null,
-  "main_used": 62.4
-}
-```
-
-## Rules (in run order)
-
-1. **Baseline:** no state → mark every crossed threshold as fired, send one "set up" summary.
-2. **Reset:** `cycle` changed, or `main_used` dropped → clear `fired`, send "new cycle".
-3. **Thresholds:** for each bucket, new crossed thresholds → mark all fired, send one alert for the highest.
-4. **Night:** local time in 00:00–07:00, `last_night` ≠ today, night remaining > 0 → send.
-5. **Summary:** local time ≥ 07:00, `last_summary` ≠ today (or `--now`) → send, including a forecast line.
-6. **Health** (in `main.py`, on fetch failure): `last_ok` older than 24 h and no health alert in 24 h → send.
-
-Forecast: `rate = main.used / days_elapsed_in_cycle`; `days_left = main.remaining / rate`;
-warn if it runs out before the reset date.
+Buckets: `main` (only the `Standard` line), `extra_gb`, `addons`, `bonus`; null or zero-limit
+buckets are skipped, MB is converted to GB. The source of each bucket, the `state.json` shape, the
+warning levels and the run order of the rules are decided in
+[`2026-12-12-phase-3a-rules/requirements.md`](2026-12-12-phase-3a-rules/requirements.md); message
+text is in [`message-formats.md`](message-formats.md).
 
 ## Failure handling
 
@@ -92,7 +62,7 @@ warn if it runs out before the reset date.
 | --- | --- |
 | Gateway 500 / timeout | Retry 3×, then exit 0 (skipped run); health rule may alert |
 | Login rejected | Exit 0 and log the error; the health rule alerts after 24 h |
-| Telegram send fails | Do not save state; next run retries (a duplicate is possible) |
+| Telegram send fails | State is saved after each delivered message; the run stops and the rest are rebuilt next run (a rare duplicate is possible) |
 | Cache lost | Treated as a first run, so there is no alert burst |
 
 ## Scheduling

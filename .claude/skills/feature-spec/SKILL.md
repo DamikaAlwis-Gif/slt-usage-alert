@@ -45,6 +45,19 @@ are already filled in:
   carry into this phase, and its files show the house style to match.
 - The code the phase will touch, to see what already exists.
 
+### List the facts the phase relies on
+
+Before asking anything, list every real-world fact the phase's rules depend on: what the
+MySLT replies contain, how SLT behaves (renewals, month end, which bucket is used first), and
+what the user has said about their account. For each fact, give its evidence: a fixture in
+`tests/fixtures/`, or the user's own statement (with the spec it was recorded in). Mark a fact
+**UNKNOWN** when nothing shows it, and suggest how to capture it (e.g.
+`python -m slt_alert.main --dump addons`, masked; never ask for raw browser requests).
+
+Show the list to the user before the interview. They may choose to capture the unknowns first
+or to design with them; either way the list goes into `requirements.md` as "Facts relied on",
+and each UNKNOWN that a decision depends on also goes into its open questions.
+
 ## 4. Interview the user (before writing anything)
 
 Use the AskUserQuestion tool. Group the questions by the file they feed, and ask the
@@ -104,7 +117,7 @@ Create `specs/<YYYY-MM-DD>-<slug>/` with the three files. Read
 `references/templates.md` for the structure of each; match the style of the previous
 phase's spec.
 
-- **`requirements.md`**: context, scope (in/out), a numbered decisions table (D1, D2, …)
+- **`requirements.md`**: context, facts relied on, scope (in/out), a numbered decisions table (D1, D2, …)
   with a *why* for each, any config/data shapes, open questions. Every answer from the
   interview becomes a decision.
 - **`plan.md`**: a series of numbered task groups (`## 1. …`, tasks `1.1`, `1.2`, …), one

@@ -209,6 +209,48 @@ def test_usage_expired_token_401_raises():
         do_usage(session)
 
 
+# --- add-ons and Extra GB replies (Phase 3a, plan 2.1) ----------------------
+
+OTHER_READS = [
+    (slt.get_vas_bundles, "/BBVAS/GetDashboardVASBundles", "Add-ons read"),
+    (slt.get_extra_gb, "/BBVAS/ExtraGB", "Extra GB read"),
+]
+
+
+@pytest.mark.parametrize("fetch, path, what", OTHER_READS)
+def test_other_reads_request_shape(fetch, path, what):
+    body = {"isSuccess": True, "dataBundle": {"usageDetails": []}}
+    session = FakeSession(FakeResponse(200, body))
+    assert fetch(session, CLIENT_ID, "tok-abc", SUBSCRIBER, sleep=Sleeps()) == body
+    (call,) = session.calls
+    assert call["method"] == "GET"
+    assert call["url"] == "https://omniscapp.slt.lk/slt/ext/api" + path
+    assert call["params"] == {"subscriberID": SUBSCRIBER}
+    assert call["headers"]["Authorization"] == "Bearer tok-abc"
+    assert call["headers"]["X-IBM-Client-Id"] == CLIENT_ID
+
+
+@pytest.mark.parametrize("fetch, path, what", OTHER_READS)
+def test_other_reads_retry_and_check_is_success(fetch, path, what):
+    sleeps = Sleeps()
+    ok = {"isSuccess": True, "dataBundle": None}
+    session = FakeSession(FakeResponse(200, GATEWAY_500), FakeResponse(200, ok))
+    assert fetch(session, CLIENT_ID, "tok-abc", SUBSCRIBER, sleep=sleeps) == ok
+    assert sleeps == [2]
+    bad = FakeSession(FakeResponse(200, {"isSuccess": False, "errorMessege": "nope"}))
+    with pytest.raises(slt.SltError, match=f"{what} failed .*nope"):
+        fetch(bad, CLIENT_ID, "tok-abc", SUBSCRIBER, sleep=Sleeps())
+
+
+def test_mask_hides_subscriptionid_and_keeps_addon_fields():
+    data = {"isSuccess": True, "dataBundle": {"usageDetails": [
+        {"name": "Youth Add-on (7 days)", "limit": "20.0", "used": "2.1",
+         "expiry_date": "18-Dec", "subscriptionid": "2070010184"}]}}
+    line = slt.mask(data, SECRETS)["dataBundle"]["usageDetails"][0]
+    assert line == {"name": "Youth Add-on (7 days)", "limit": "20.0", "used": "2.1",
+                    "expiry_date": "18-Dec", "subscriptionid": "***"}
+
+
 # --- mask -----------------------------------------------------------------
 
 SECRETS = [USER, PASSWORD, SUBSCRIBER]

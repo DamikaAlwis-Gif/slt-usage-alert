@@ -17,6 +17,13 @@ Branch: `<branch>` · Roadmap items: <N.1>, <N.2>, …
 Guidance: `specs/mission.md` (<the principles that matter here>), `specs/tech-stack.md`
 (<the constraints that matter here>), `specs/architecture.md` (<the parts touched>).
 
+## Facts relied on
+
+| Fact | Evidence |
+| --- | --- |
+| <what the replies contain / how SLT behaves / what the user said> | <`tests/fixtures/<file>`, or "Account holder, <spec>"> |
+| **UNKNOWN:** <fact nothing shows yet> | <how and when it will be seen, e.g. `--dump addons` on 18 Dec> |
+
 ## Scope
 
 ### In
