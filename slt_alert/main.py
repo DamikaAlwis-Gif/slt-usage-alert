@@ -235,9 +235,8 @@ def run_command(env, args, config_path, state_path, now):
     return 0
 
 
-def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
-         config_path=DEFAULT_CONFIG_PATH, now=None, state_path=DEFAULT_STATE_PATH):
-    """Run once. Returns the process exit code. now and the paths are injectable for tests."""
+def build_parser():
+    """The command-line options (also read by tests/test_readme.py)."""
     parser = argparse.ArgumentParser(prog="python -m slt_alert.main")
     parser.add_argument("--dump", nargs="?", const="usage", choices=sorted(DUMP_READS),
                         help="print one masked MySLT reply (default: usage) and exit")
@@ -245,6 +244,13 @@ def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
                         help="also send the morning summary now, whatever the time")
     parser.add_argument("--dry-run", action="store_true",
                         help="print messages instead of sending them")
+    return parser
+
+
+def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
+         config_path=DEFAULT_CONFIG_PATH, now=None, state_path=DEFAULT_STATE_PATH):
+    """Run once. Returns the process exit code. now and the paths are injectable for tests."""
+    parser = build_parser()
     args = parser.parse_args(list(argv))
     if args.dump and (args.now or args.dry_run):
         parser.error("--dump cannot be combined with --now or --dry-run")

@@ -69,7 +69,9 @@ Design: `specs/2026-12-12-phase-4-automate/`. Merged first, then watched live fo
 
 ## Phase 5: Polish
 
-- [ ] **5.1 README:** setup, config reference, re-extracting `SLT_CLIENT_ID` when it rotates.
+- [x] **5.1 README:** setup, config reference, re-extracting `SLT_CLIENT_ID` when it rotates.
+      Design: `specs/2026-12-12-phase-5-polish/`. Four "to be confirmed" facts are filled in
+      with the Phase 4 wrap-up after the go-live week.
 
 ## Later (not v1)
 
