@@ -22,7 +22,7 @@ done on `main` after merge (D13); roadmap 4.4 is ticked only when it is complete
       - workflow (plan 4.1): cron, inputs, concurrency, permissions, timeout, env names, restore and
         save steps with `always()` and `run_attempt` in the key.
 - [x] Tests make no network calls.
-- [ ] CI (`tests.yml`) is green on the pull request.
+- [x] CI (`tests.yml`) is green on the pull request (#6).
 
 ### 2. Manual run checks (local, before merge)
 
@@ -41,8 +41,6 @@ done on `main` after merge (D13); roadmap 4.4 is ticked only when it is complete
       Nothing to send.
       exit 0
       ```
-- [ ] `check.yml` passes GitHub's own parsing: after the push, `gh workflow list` shows `check`
-      (it can't be run until it is on `main`, G5).
 - [x] The account holder has read §5 (health alert) and "Run report (not sent)" in
       `specs/message-formats.md` and confirms they read right (approved 12 Dec).
 
@@ -79,6 +77,8 @@ done on `main` after merge (D13); roadmap 4.4 is ticked only when it is complete
 - [ ] **Setup:** secrets and the `SLT_CLIENT_ID` variable added (`gh secret list` shows the six
       names, `gh variable list` shows `SLT_CLIENT_ID`); healthchecks.io check has period 1 h,
       grace 1 h.
+- [ ] **GitHub parses `check.yml`:** after merge, `gh workflow list` shows `check` as active
+      (moved here from section 2: GitHub lists only workflows on `main` or that have run).
 - [ ] **First run:** `gh workflow run check.yml` → green; Telegram `✅ SLT usage alerts running`;
       healthchecks shows one ping; `gh cache list` shows one `slt-state-…` key. Run duration
       noted (S3).

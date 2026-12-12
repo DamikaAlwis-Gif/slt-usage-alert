@@ -191,3 +191,6 @@ def write_report(env, line) -> None                                 # D11; GITHU
 - **Tests updated, not weakened:** a second run with nothing to send now saves the new `last_ok`
   (D3), so `test_second_run_sends_nothing_and_leaves_state_alone` became
   `…_and_only_updates_last_ok`; the two "failed read exits 1" tests became exit-0 tests (D6).
+- **Validation:** "GitHub parses `check.yml`" moved from before merge to the go-live setup:
+  `gh workflow list` shows only workflows on `main` or that have run (12 Dec, PR #6). Before
+  merge it is covered by `tests/test_workflow.py` and a `bash -n` check of its shell steps.
