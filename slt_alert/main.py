@@ -81,13 +81,17 @@ def _print_json(data):
     print(json.dumps(data, indent=2, ensure_ascii=False))
 
 
-def dump(env):
-    """Log in, fetch usage and print it masked. Returns the exit code."""
+DUMP_READS = {"usage": "get_usage", "addons": "get_vas_bundles", "extragb": "get_extra_gb"}
+
+
+def dump(env, which="usage"):
+    """Log in, fetch one MySLT reply and print it masked. Returns the exit code."""
     secrets = [env["SLT_USERNAME"], env["SLT_PASSWORD"], env["SLT_SUBSCRIBER_ID"]]
     session = requests.Session()
     try:
         token = slt.login(session, env["SLT_CLIENT_ID"], env["SLT_USERNAME"], env["SLT_PASSWORD"])
-        data = slt.get_usage(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
+        fetch = getattr(slt, DUMP_READS[which])
+        data = fetch(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
     except slt.SltError as exc:
         if exc.response is not None:
             # The raw failure response, so it can be saved as a fixture.
@@ -138,8 +142,8 @@ def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
          config_path=DEFAULT_CONFIG_PATH, now=None):
     """Run once. Returns the process exit code. now is injectable for tests."""
     parser = argparse.ArgumentParser(prog="python -m slt_alert.main")
-    parser.add_argument("--dump", action="store_true",
-                        help="print the masked MySLT usage JSON and exit")
+    parser.add_argument("--dump", nargs="?", const="usage", choices=sorted(DUMP_READS),
+                        help="print one masked MySLT reply (default: usage) and exit")
     parser.add_argument("--now", action="store_true",
                         help="send the morning summary now")
     parser.add_argument("--dry-run", action="store_true",
@@ -159,7 +163,7 @@ def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
         return 1
 
     if args.dump:
-        return dump(env)
+        return dump(env, args.dump)
     if args.now:
         return now_command(env, args, config_path, now)
 

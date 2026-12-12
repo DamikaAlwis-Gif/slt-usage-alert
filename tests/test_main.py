@@ -96,6 +96,41 @@ def test_dump_unavailable_has_no_body(monkeypatch, tmp_path, capsys):
     assert "Dump failed: Login: MySLT unavailable" in out.err
 
 
+@pytest.mark.parametrize("choice, fetcher", [("addons", "get_vas_bundles"), ("extragb", "get_extra_gb")])
+def test_dump_other_replies_masked(choice, fetcher, fake_slt, monkeypatch, tmp_path, capsys):
+    reply = {"isSuccess": True, "dataBundle": {"usageDetails": [
+        {"name": "Youth Add-on (7 days)", "limit": "20.0", "used": "2.1",
+         "subscriptionid": "2070010184"}]}, "subscriberID": "94112345678"}
+    seen = {}
+
+    def fetch(session, client_id, token, subscriber_id, **kw):
+        seen["args"] = (client_id, token, subscriber_id)
+        return reply
+
+    monkeypatch.setattr(slt, fetcher, fetch)
+    assert run(["--dump", choice], SLT_ENV, tmp_path) == 0
+    out = capsys.readouterr()
+    printed = json.loads(out.out)
+    assert printed["subscriberID"] == "***"
+    assert printed["dataBundle"]["usageDetails"][0]["subscriptionid"] == "***"
+    assert printed["dataBundle"]["usageDetails"][0]["name"] == "Youth Add-on (7 days)"
+    assert seen["args"] == ("client-123", "tok-abc", "94112345678")
+    assert "usage" not in fake_slt
+    assert_no_secrets(out)
+
+
+def test_dump_usage_is_the_default(fake_slt, tmp_path, capsys):
+    assert run(["--dump", "usage"], SLT_ENV, tmp_path) == 0
+    assert json.loads(capsys.readouterr().out)["dataBundle"] == USAGE["dataBundle"]
+
+
+@pytest.mark.parametrize("args", [["--dump", "nonsense"], ["--dump", "addons", "--now"]])
+def test_dump_bad_choice_or_combination_is_rejected(args, fake_slt, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        run(args, SLT_ENV, tmp_path)
+    assert exc.value.code == 2
+
+
 # --- --now --dry-run (Phase 2, plan 1.3) ----------------------------------------
 
 REAL = json.loads((Path(__file__).parent / "fixtures" / "usage_real.json").read_text())
