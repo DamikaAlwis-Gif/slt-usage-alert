@@ -2,7 +2,8 @@
 
 How every Telegram message looks and where each value comes from. This file is the only home
 for message text: change it first, then `slt_alert/messages.py`. Decisions behind each format
-are in `specs/2026-12-12-phase-3a-rules/requirements.md` (D-numbers below refer to it).
+are in `specs/2026-12-12-phase-3a-rules/requirements.md` (D-numbers below refer to it) and, for
+add-ons by name, `specs/2026-12-12-phase-3b-add-ons-by-name/requirements.md` (marked 3b D…).
 
 ## General rules
 
@@ -17,7 +18,7 @@ are in `specs/2026-12-12-phase-3a-rules/requirements.md` (D-numbers below refer 
 | % used | `used / limit × 100`, rounded down, capped at 100, and at most 99 while any data is left (SLT's own `percentage` field is ignored). |
 | Dates | Local SLST. Day + short month: `31 Dec`. With weekday for "today": `Sat 5 Dec`. Times 24 h `07:05`. |
 | Days left | `26 days`, `1 day`, `today`. |
-| Bucket order | `buckets` in `config.yaml`: Main, Extra GB, Add-ons, Bonus. |
+| Bucket order | `buckets` in `config.yaml`: Main, Extra GB, Add-ons, Bonus. Add-ons are listed by name, in SLT's order (same-name ones by renewal date). |
 | Old data | When SLT's `reported_time` is more than 2 h before the check, the summary header and every alert headline end with ` · as of 11:00` (` · as of 11 Dec, 23:00` if not today) (D15). |
 
 ### Status emoji
@@ -34,9 +35,24 @@ line uses the emoji of its most serious crossed point, 🟢 if none is crossed.
 ### Bucket lines (summary and set-up)
 
 ```
-🟡 Main: 37.6 of 100 GB left (62% used)        ← % buckets: Main, Add-ons, Bonus
+🟡 Main: 37.6 of 100 GB left (62% used)        ← % buckets: Main, add-ons, Bonus
 🟡 Extra GB: 6.3 GB left                        ← Extra GB: GB left only (no misleading %)
+🟢 Youth Add-on (7 days): 16.4 of 20 GB left (18% used) · renews in 6 days (25 Dec)
 ```
+
+**Add-ons** (3b D1, D11): one line per add-on, named as SLT names it, with a renewal suffix:
+
+| Renewal date | Suffix |
+| --- | --- |
+| 2 or more days ahead | ` · renews in 6 days (25 Dec)` |
+| tomorrow | ` · renews tomorrow (25 Dec)` |
+| today | ` · renews today (25 Dec)` |
+| not reported or unreadable | none |
+
+The renewal date is SLT's `expiry_date` (`25-Dec`), read as the next such date on or after today
+(3b D5). Two add-ons with the same name: the second is labelled `Youth Add-on (7 days) #2`
+(3b D2). When the add-on list could not be read, one total line replaces the named lines
+(3b D6): `🟡 Add-ons: 6.6 of 20 GB left (67% used) · details not available`.
 
 - A bucket SLT doesn't report is left out, except **Main**: `Main: not reported this time` (D16).
 - **Bonus** is shown only while it has data left; at 0 its line is left out (D12).
@@ -65,7 +81,7 @@ Cycle ends 31 Dec (25 days)
 
 🟢 Main: 28.1 of 40 GB left (29% used)
 🟡 Extra GB: 6.3 GB left
-🟡 Add-ons: 6.6 of 20 GB left (67% used)
+🟡 Youth Add-on (7 days): 6.6 of 20 GB left (67% used) · renews in 6 days (12 Dec)
 
 Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
 ⚠️ At 2.0 GB/day, Main runs out around 20 Dec, 11 days before reset.
@@ -132,14 +148,19 @@ unknown, and `until 31 Dec` becomes `until the cycle resets`.
 
 Main not reported: no second line.
 
-### Add-ons, one total (% used: 75, 100)
+### Add-ons, by name (% used: 75, 100)
 
-The add-on works only for certain apps, so it never affects normal internet:
+Each add-on warns on its own (3b D1, D7). An add-on works only for certain apps, so it never
+affects normal internet. The headline carries the renewal suffix from *Bucket lines*, before any
+` · as of …`:
 
 | Case | Message |
 | --- | --- |
-| Point | `🟠 Add-ons passed 75% used` / `5.0 of 20 GB left. Only add-on apps are affected.` |
-| Used up | `⛔ Add-ons used up` / `Only add-on apps are affected; normal internet continues.` |
+| Point | `🟠 Youth Add-on (7 days) passed 75% used · renews in 3 days (18 Dec)` / `5.0 of 20 GB left. Only add-on apps are affected.` |
+| Used up | `⛔ Youth Add-on (7 days) used up · renews tomorrow (18 Dec)` / `Only add-on apps are affected; normal internet continues.` |
+
+No message when an add-on renews (3b D8): its warnings re-arm silently when its used drops (3b D3).
+While the add-on list can't be read, no add-on alerts are sent (3b D6).
 
 Bonus never alerts (summary only).
 
@@ -199,7 +220,7 @@ Extra GB alerts at 10, 5, 2, 1, 0 GB left. Add-ons alerts at 75, 100% used.
 Cycle ends 31 Dec (25 days)
 🟢 Main: 28.1 of 40 GB left (29% used)
 🟡 Extra GB: 6.3 GB left
-🟡 Add-ons: 6.6 of 20 GB left (67% used)
+🟡 Youth Add-on (7 days): 6.6 of 20 GB left (67% used) · renews in 6 days (12 Dec)
 
 Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
 Already passed (no alerts): Extra GB below 10 GB.
@@ -209,13 +230,32 @@ Already passed (no alerts): Extra GB below 10 GB.
 | --- | --- |
 | `07:00` | `summary.after`. |
 | alert points | `thresholds.main`, `thresholds.extra_gb_left`, `thresholds.addons`, for the buckets in `buckets`. |
-| `Already passed …` | Most serious crossed point per bucket, bucket order: `Main 50%`, `Extra GB below 10 GB`, `Extra GB used up`, `Add-ons 100%`. Line left out if none. |
+| `Already passed …` | Most serious crossed point per bucket, bucket order: `Main 50%`, `Extra GB below 10 GB`, `Extra GB used up`, `Youth Add-on (7 days) 100%`. Line left out if none. |
 
 No forecast line; the next morning summary has it.
+
+---
+
+## 7. Can't read add-on details
+
+Sent when the add-on list request has failed on every check for `health.alert_after_hours`
+(24 h), at most once per 24 h, after the alerts and before the summary (3b D10):
+
+```
+⚠️ Can't read add-on details
+Failing since Mon 21 Dec, 10:05.
+Add-ons show the total only; Main and Extra GB alerts continue.
+```
+
+| Field | Source |
+| --- | --- |
+| `Mon 21 Dec, 10:05` | `state.addons_failure.since` in local time: the first check whose list read failed. |
+
+No error reason (it is in the run log as `Add-ons read failed: …`) and no recovery message.
 
 ---
 
 ## Not in v1
 
 Night data alert, evening heads-up, add-on expiry reminders, recovery notice after a health
-alert, bill reminders. Add-ons by name with renewal dates: Phase 3b.
+alert, bill reminders, a message when an add-on renews.
