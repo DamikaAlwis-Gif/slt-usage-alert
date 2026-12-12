@@ -3,7 +3,7 @@ name: check
 
 on:
   schedule:
-    - cron: "35 * * * *"   # :05 past each hour in Sri Lanka (UTC+5:30); may start late
+    - cron: "36 * * * *"   # :06 past each hour in Sri Lanka (UTC+5:30); may start late
   workflow_dispatch:
     inputs:
       now:

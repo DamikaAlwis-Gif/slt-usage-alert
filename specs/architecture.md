@@ -75,7 +75,7 @@ text is in [`message-formats.md`](message-formats.md).
 
 ## Scheduling
 
-Cron `35 * * * *` (UTC) = :05 past each hour in Sri Lanka. Times are checked in code against
+Cron `36 * * * *` (UTC) = :06 past each hour in Sri Lanka. Times are checked in code against
 `Asia/Colombo`, so late runs still behave correctly. `concurrency: slt-check` prevents overlapping runs.
 `state.json` lives in the Actions cache: each run restores the newest `slt-state-*` entry and
 saves a new one only when the file changed (a cache key can't be overwritten).

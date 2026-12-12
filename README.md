@@ -38,7 +38,7 @@ already told you.
 
 ```mermaid
 flowchart TD
-    A["⏰ GitHub timer<br/>every hour at :05"] --> B["GitHub lends a computer"]
+    A["⏰ GitHub timer<br/>every hour at :06"] --> B["GitHub lends a computer"]
     B --> C["Load the notes from last time<br/>(state.json)"]
     C --> D["Log in to MySLT<br/>and read your usage"]
     D --> E["✅ Tell healthchecks.io<br/>'I'm alive'"]
@@ -234,7 +234,7 @@ gh workflow run check.yml
 - `✅ SLT usage alerts running` on Telegram,
 - the healthchecks.io check turn green ("up").
 
-From now on it runs by itself every hour at about :05 (Sri Lanka time). The very first
+From now on it runs by itself every hour at about :06 (Sri Lanka time). The very first
 automatic run can take an hour or two to start after setup (to be confirmed after the first
 week).
 

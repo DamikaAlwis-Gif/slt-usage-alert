@@ -34,7 +34,7 @@ def step(job, uses=None, name=None):
 
 def test_hourly_schedule_and_manual_inputs(flow):
     on = triggers(flow)
-    assert on["schedule"] == [{"cron": "35 * * * *"}]
+    assert on["schedule"] == [{"cron": "36 * * * *"}]
     inputs = on["workflow_dispatch"]["inputs"]
     assert set(inputs) == {"now", "dry_run"}
     assert all(i["type"] == "boolean" and i["default"] is False for i in inputs.values())
