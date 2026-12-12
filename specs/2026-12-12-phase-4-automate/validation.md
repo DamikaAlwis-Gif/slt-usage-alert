@@ -43,8 +43,8 @@ done on `main` after merge (D13); roadmap 4.4 is ticked only when it is complete
       ```
 - [ ] `check.yml` passes GitHub's own parsing: after the push, `gh workflow list` shows `check`
       (it can't be run until it is on `main`, G5).
-- [ ] The account holder has read §5 (health alert) and "Run report (not sent)" in
-      `specs/message-formats.md` and confirms they read right.
+- [x] The account holder has read §5 (health alert) and "Run report (not sent)" in
+      `specs/message-formats.md` and confirms they read right (approved 12 Dec).
 
 ### 3. No secrets tracked
 
