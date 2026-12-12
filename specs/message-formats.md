@@ -87,7 +87,7 @@ Worked example: ends 31 Dec, started 30 Nov, on 19 Dec 62.4 of 100 used → 3.3 
 | --- | --- | --- |
 | Main missing | no `main` bucket | `📈 No forecast: Main quota not reported.` |
 | Cycle end unknown | no `expiry_date` | `📈 No forecast: cycle end date not reported.` |
-| Already used up | `main.remaining_gb == 0` | `⛔ Main is used up, 3 days before reset.` (`today` if the reset is today) |
+| Already used up | `main.remaining_gb == 0` | `⛔ Main is used up, 3 days before reset.` On the reset day: `⛔ Main is used up; it resets today.` |
 | Too early | `days_elapsed < 1` | `📈 Too early to forecast (first day of the cycle).` |
 | Lasts | run-out on/after the reset date, or `used == 0` | `📈 On track: at 1.1 GB/day, Main lasts until reset (31 Dec).` |
 | Runs out early | run-out before the reset date | `⚠️ At 3.3 GB/day, Main runs out around 30 Dec, 1 day before reset.` |

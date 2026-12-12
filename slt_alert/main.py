@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import requests
 import yaml
 
-from slt_alert import messages, slt, telegram
+from slt_alert import messages, rules, slt, telegram
 
 REQUIRED_VARS = (
     "SLT_USERNAME",
@@ -141,7 +141,8 @@ def build_summary(env, config, now):
     session = requests.Session()
     token = slt.login(session, env["SLT_CLIENT_ID"], env["SLT_USERNAME"], env["SLT_PASSWORD"])
     data = slt.get_usage(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
-    return messages.summary(slt.parse(data, today), today, config)
+    usage = slt.parse(data, today)
+    return messages.summary(usage, today, config, fc=rules.forecast(usage, today))
 
 
 def now_command(env, args, config_path, now):

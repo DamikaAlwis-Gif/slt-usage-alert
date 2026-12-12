@@ -3,9 +3,11 @@
 Decisions are numbered as in specs/2026-12-12-phase-3a-rules/requirements.md.
 """
 
+import calendar
 import copy
+import math
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from slt_alert import messages
@@ -26,6 +28,43 @@ class Step:
 class Result:
     steps: list
     state: dict   # final state: the last step's, or the silent updates alone
+
+
+@dataclass(frozen=True)
+class Forecast:
+    """Main's run-out forecast (D14). kind: no_main, no_end, used_up, too_early, lasts, runs_out."""
+    kind: str
+    rate: float | None = None          # GB/day
+    run_out: date | None = None
+    days_before: int | None = None     # days from run-out (or today, if used up) to the reset
+
+
+def cycle_start(cycle_end):
+    """One calendar month before the cycle end, day clamped: 31 Dec -> 30 Nov, 31 Mar -> 28 Feb."""
+    year, month = (cycle_end.year, cycle_end.month - 1) if cycle_end.month > 1 else (cycle_end.year - 1, 12)
+    return date(year, month, min(cycle_end.day, calendar.monthrange(year, month)[1]))
+
+
+def forecast(usage, today):
+    """When Main runs out at its average daily use so far this cycle (D14)."""
+    main = next((b for b in usage.buckets if b.key == "main"), None)
+    if main is None:
+        return Forecast("no_main")
+    end = usage.cycle_end
+    if end is None:
+        return Forecast("no_end")
+    if main.remaining_gb <= 0:
+        return Forecast("used_up", days_before=max((end - today).days, 0))
+    elapsed = (today - cycle_start(end)).days
+    if elapsed < 1:
+        return Forecast("too_early")
+    if main.used_gb <= 0:
+        return Forecast("lasts", rate=0.0)
+    rate = main.used_gb / elapsed
+    run_out = today + timedelta(days=math.floor(main.remaining_gb / rate))
+    if run_out >= end:
+        return Forecast("lasts", rate=rate)
+    return Forecast("runs_out", rate=rate, run_out=run_out, days_before=(end - run_out).days)
 
 
 def level(bucket, measure, points):
@@ -157,5 +196,6 @@ def run(state, usage, now, config, force_summary=False):
     if force_summary or (after_time and base.get("last_summary") != today.isoformat()):
         current = copy.deepcopy(current)
         current["last_summary"] = today.isoformat()
-        steps.append(Step(messages.summary(usage, today, config, as_of=as_of), current))
+        steps.append(Step(messages.summary(usage, today, config, as_of=as_of,
+                                            fc=forecast(usage, today)), current))
     return Result(steps, current)

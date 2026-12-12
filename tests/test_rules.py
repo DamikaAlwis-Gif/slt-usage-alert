@@ -325,3 +325,59 @@ def test_new_month_then_main_alert_in_the_same_check():
     ]
     assert result.steps[0].state["levels"]["main"] == 0
     assert result.steps[1].state["levels"]["main"] == 1
+
+
+# --- forecast (D14) ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("end, start", [
+    (date(2026, 12, 31), date(2026, 11, 30)),
+    (date(2027, 3, 31), date(2027, 2, 28)),
+    (date(2028, 3, 31), date(2028, 2, 29)),
+    (date(2027, 1, 15), date(2026, 12, 15)),
+])
+def test_cycle_start_is_one_calendar_month_back(end, start):
+    assert rules.cycle_start(end) == start
+
+
+def main_usage(limit, used, end=date(2026, 12, 31)):
+    return Usage([Bucket("main", "Main", limit, used)], "31-Dec" if end else None, end)
+
+
+def test_forecast_worked_example_from_message_formats():
+    fc = rules.forecast(main_usage(100.0, 62.4), date(2026, 12, 19))
+    assert (fc.kind, round(fc.rate, 1), fc.run_out, fc.days_before) == (
+        "runs_out", 3.3, date(2026, 12, 30), 1)
+
+
+def test_forecast_real_fixture():
+    fc = rules.forecast(main_usage(40.0, 11.9), date(2026, 12, 6))
+    assert (fc.kind, round(fc.rate, 1), fc.run_out, fc.days_before) == (
+        "runs_out", 2.0, date(2026, 12, 20), 11)
+
+
+@pytest.mark.parametrize("u, today, kind", [
+    (Usage([], "31-Dec", date(2026, 12, 31)), date(2026, 12, 6), "no_main"),
+    (main_usage(40.0, 11.9, end=None), date(2026, 12, 6), "no_end"),
+    (main_usage(40.0, 40.0), date(2026, 12, 28), "used_up"),
+    (main_usage(40.0, 1.0), date(2026, 11, 30), "too_early"),
+    (main_usage(40.0, 0.0), date(2026, 12, 5), "lasts"),
+    (main_usage(100.0, 20.9), date(2026, 12, 19), "lasts"),
+])
+def test_forecast_kinds(u, today, kind):
+    assert rules.forecast(u, today).kind == kind
+
+
+def test_forecast_used_up_counts_days_to_reset():
+    assert rules.forecast(main_usage(40.0, 40.0), date(2026, 12, 28)).days_before == 3
+
+
+def test_forecast_lasting_until_exactly_the_reset_is_on_track():
+    # 30.0 used in 30 days = 1.0/day; 1.0 left -> run-out 31 Dec = reset day.
+    fc = rules.forecast(main_usage(31.0, 30.0), date(2026, 12, 30))
+    assert fc.kind == "lasts"
+
+
+def test_summary_step_includes_the_forecast():
+    result = rules.run(not_sent_today(), usage(), at(7, 5), CONFIG)
+    assert result.steps[-1].text.splitlines()[-1] == (
+        "⚠️ At 2.0 GB/day, Main runs out around 20 Dec, 11 days before reset.")

@@ -272,8 +272,30 @@ def setup(usage, today, config, passed, as_of=None):
     return "\n".join(lines)
 
 
-def summary(usage, today, config, as_of=None):
-    """Morning summary (message-formats §1). The forecast line arrives with roadmap 3.6."""
+def _day_count(n):
+    return "1 day" if n == 1 else f"{n} days"
+
+
+def forecast_line(fc, cycle_end):
+    """The summary's last line, from a rules.Forecast (message-formats §1, forecast table)."""
+    if fc.kind == "no_main":
+        return "📈 No forecast: Main quota not reported."
+    if fc.kind == "no_end":
+        return "📈 No forecast: cycle end date not reported."
+    if fc.kind == "used_up":
+        if fc.days_before <= 0:
+            return "⛔ Main is used up; it resets today."
+        return f"⛔ Main is used up, {_day_count(fc.days_before)} before reset."
+    if fc.kind == "too_early":
+        return "📈 Too early to forecast (first day of the cycle)."
+    if fc.kind == "lasts":
+        return f"📈 On track: at {fc.rate:.1f} GB/day, Main lasts until reset ({short_date(cycle_end)})."
+    return (f"⚠️ At {fc.rate:.1f} GB/day, Main runs out around {short_date(fc.run_out)}, "
+            f"{_day_count(fc.days_before)} before reset.")
+
+
+def summary(usage, today, config, as_of=None, fc=None):
+    """Morning summary (message-formats §1). fc: the rules.Forecast for the last line."""
     lines = [
         f"📊 SLT data · {day_date(today)}" + age_suffix(as_of, today),
         cycle_line(usage.cycle_end, today),
@@ -283,4 +305,8 @@ def summary(usage, today, config, as_of=None):
     total = internet_left(usage, config)
     if total:
         lines += ["", total]
+    if fc is not None and usage.buckets:
+        if not total:
+            lines.append("")
+        lines.append(forecast_line(fc, usage.cycle_end))
     return "\n".join(lines)

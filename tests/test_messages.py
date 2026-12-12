@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from slt_alert import messages, slt
+from slt_alert import messages, rules, slt
 from slt_alert.slt import Bucket, Usage
 
 REAL = json.loads((Path(__file__).parent / "fixtures" / "usage_real.json").read_text())
@@ -19,7 +19,7 @@ CONFIG = {
     "buckets": ["main", "extra_gb", "addons", "bonus"],
 }
 
-# The summary example in specs/2026-12-12-phase-3a-rules/requirements.md (forecast: group 7).
+# The summary example in specs/2026-12-12-phase-3a-rules/requirements.md.
 REAL_SUMMARY = """\
 📊 SLT data · Sun 6 Dec
 Cycle ends 31 Dec (25 days)
@@ -28,7 +28,8 @@ Cycle ends 31 Dec (25 days)
 🟡 Extra GB: 6.3 GB left
 🟡 Add-ons: 6.6 of 20 GB left (67% used)
 
-Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)"""
+Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
+⚠️ At 2.0 GB/day, Main runs out around 20 Dec, 11 days before reset."""
 
 # The set-up example in specs/2026-12-12-phase-3a-rules/requirements.md.
 REAL_SETUP = """\
@@ -135,7 +136,26 @@ def test_cycle_line():
 
 def test_summary_of_real_account():
     usage = slt.parse(REAL, DUMP_DAY)
-    assert messages.summary(usage, DUMP_DAY, CONFIG) == REAL_SUMMARY
+    fc = rules.forecast(usage, DUMP_DAY)
+    assert messages.summary(usage, DUMP_DAY, CONFIG, fc=fc) == REAL_SUMMARY
+
+
+def test_summary_without_forecast_ends_with_internet_left():
+    usage = slt.parse(REAL, DUMP_DAY)
+    assert messages.summary(usage, DUMP_DAY, CONFIG) == REAL_SUMMARY.rsplit("\n", 1)[0]
+
+
+def test_summary_main_missing_still_shows_forecast_line():
+    usage = Usage([extra(6.3)], "31-Dec", date(2026, 12, 31))
+    text = messages.summary(usage, DUMP_DAY, CONFIG, fc=rules.forecast(usage, DUMP_DAY))
+    assert text.splitlines()[3:] == ["Main: not reported this time", "🟡 Extra GB: 6.3 GB left", "",
+                                     "📈 No forecast: Main quota not reported."]
+
+
+def test_summary_without_buckets_has_no_forecast():
+    usage = Usage([], "31-Dec", date(2026, 12, 31))
+    text = messages.summary(usage, DUMP_DAY, CONFIG, fc=rules.forecast(usage, DUMP_DAY))
+    assert text.splitlines()[3:] == ["No data buckets reported by MySLT."]
 
 
 def test_summary_follows_order_and_leaves_out_unlisted():
@@ -336,3 +356,23 @@ def test_new_month_message():
     assert messages.new_month(date(2027, 1, 31), date(2027, 1, 1)) == (
         "🔄 New billing cycle: ends 31 Jan (30 days). Alerts start again.")
     assert messages.new_month(None, date(2027, 1, 1)) == "🔄 New billing cycle. Alerts start again."
+
+
+# --- forecast line (Phase 3a, D14) ----------------------------------------------------------
+
+@pytest.mark.parametrize("fc, expected", [
+    (rules.Forecast("lasts", rate=1.1), "📈 On track: at 1.1 GB/day, Main lasts until reset (31 Dec)."),
+    (rules.Forecast("lasts", rate=0.0), "📈 On track: at 0.0 GB/day, Main lasts until reset (31 Dec)."),
+    (rules.Forecast("runs_out", rate=3.284, run_out=date(2026, 12, 30), days_before=1),
+     "⚠️ At 3.3 GB/day, Main runs out around 30 Dec, 1 day before reset."),
+    (rules.Forecast("runs_out", rate=1.983, run_out=date(2026, 12, 20), days_before=11),
+     "⚠️ At 2.0 GB/day, Main runs out around 20 Dec, 11 days before reset."),
+    (rules.Forecast("used_up", days_before=3), "⛔ Main is used up, 3 days before reset."),
+    (rules.Forecast("used_up", days_before=1), "⛔ Main is used up, 1 day before reset."),
+    (rules.Forecast("used_up", days_before=0), "⛔ Main is used up; it resets today."),
+    (rules.Forecast("too_early"), "📈 Too early to forecast (first day of the cycle)."),
+    (rules.Forecast("no_main"), "📈 No forecast: Main quota not reported."),
+    (rules.Forecast("no_end"), "📈 No forecast: cycle end date not reported."),
+])
+def test_forecast_line(fc, expected):
+    assert messages.forecast_line(fc, date(2026, 12, 31)) == expected
