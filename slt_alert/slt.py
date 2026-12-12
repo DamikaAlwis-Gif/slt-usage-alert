@@ -2,7 +2,7 @@
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -189,6 +189,7 @@ SOURCES = (
     ("bonus", "Bonus", "bonus_data_summary"),
 )
 MAIN_LINE = "standard"
+ADDON_PREFIX = "addon:"   # one bucket per add-on: "addon:<name>" (Phase 3b D1)
 
 
 @dataclass(frozen=True)
@@ -197,6 +198,7 @@ class Bucket:
     label: str
     limit_gb: float
     used_gb: float
+    renews: date | None = None   # add-ons only: the next renewal (Phase 3b D5)
 
     @property
     def remaining_gb(self):
@@ -213,6 +215,7 @@ class Usage:
     expiry: str | None       # raw "31-Dec": identifies the billing cycle
     cycle_end: date | None
     reported_at: datetime | None = None   # when SLT measured the numbers (Phase 3a D15)
+    addons_failed: bool = False           # the add-ons list could not be read (Phase 3b D6)
 
 
 def _gb(value, unit, where):
@@ -273,6 +276,63 @@ def parse(data, today):
     reported = bundle.get("reported_time") or (bundle.get("my_package_info") or {}).get("reported_time")
     return Usage(buckets, expiry, _cycle_end(expiry, today) if expiry else None,
                  _reported_at(reported))
+
+
+def _next_date(expiry, today):
+    """DD-MMM as the next such date on or after today; None if unreadable (Phase 3b D5)."""
+    if not isinstance(expiry, str) or not expiry.strip():
+        return None
+    for year in (today.year, today.year + 1):
+        try:
+            d = datetime.strptime(f"{expiry.strip()}-{year}", "%d-%b-%Y").date()
+        except ValueError:
+            continue
+        if d >= today:
+            return d
+    return None
+
+
+def parse_addons(data, today):
+    """Turn a GetDashboardVASBundles reply into one Bucket per add-on (Phase 3b D1, D2, D5).
+
+    Add-ons sharing a name are ordered by renewal date (unknown last); the 2nd is "<name> #2".
+    """
+    bundle = data.get("dataBundle") if isinstance(data, dict) else None
+    if not isinstance(bundle, dict):
+        raise SltError("Add-ons response has no dataBundle")
+    details = bundle.get("usageDetails") or []
+    if not isinstance(details, list):
+        raise SltError("Add-ons response has no usageDetails list")
+
+    groups = {}   # name -> [(renews, bucket)], names in SLT's order
+    for i, line in enumerate(details):
+        if not isinstance(line, dict):
+            continue
+        name = str(line.get("name") or "").strip() or "Add-on"
+        if line.get("limit") is None:
+            continue
+        bucket = _bucket("addon", name, line, f"usageDetails[{i}]")
+        if bucket:
+            groups.setdefault(name, []).append((_next_date(line.get("expiry_date"), today), bucket))
+
+    buckets = []
+    for name, items in groups.items():
+        items.sort(key=lambda item: (item[0] is None, item[0] or date.min))
+        for n, (renews, bucket) in enumerate(items, start=1):
+            label = name if n == 1 else f"{name} #{n}"
+            buckets.append(Bucket(ADDON_PREFIX + label, label, bucket.limit_gb, bucket.used_gb, renews))
+    return buckets
+
+
+def with_addons(usage, addons):
+    """Usage with the add-ons total replaced by the named add-ons, in its place (Phase 3b D1)."""
+    keys = [b.key for b in usage.buckets]
+    if "addons" in keys:
+        at = keys.index("addons")
+        buckets = usage.buckets[:at] + list(addons) + usage.buckets[at + 1:]
+    else:
+        buckets = list(usage.buckets) + list(addons)
+    return replace(usage, buckets=buckets)
 
 
 REPORTED_FORMATS = ("%d-%b-%Y %I:%M %p", "%Y-%m-%dT%H:%M:%S")

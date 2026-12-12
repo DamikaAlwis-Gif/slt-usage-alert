@@ -6,7 +6,7 @@ timezone: Asia/Colombo
 thresholds:
   # Main: % used at which an alert fires. Re-armed when usage drops (e.g. a new month).
   main: [50, 75, 90, 100]
-  # Add-ons (one total): % used. The weekly renewal re-arms them.
+  # Add-ons: % used, for each add-on by name. Re-armed when its used drops (weekly renewal).
   addons: [75, 100]
   # Extra GB: GB left at which an alert fires (0 = used up). Buying a pack re-arms them.
   extra_gb_left: [10, 5, 2, 1, 0]

@@ -20,6 +20,10 @@ CONFIG = {
     "buckets": ["main", "extra_gb", "addons", "bonus"],
 }
 PCT = [50, 75, 90, 100]
+YOUTH = "Youth Add-on (7 days)"
+ADDON = f"addon:{YOUTH}"
+RENEWS = date(2026, 12, 12)        # 6 days after TODAY
+HEAD_75 = f"🟠 {YOUTH} passed 75% used · renews in 6 days (12 Dec)"
 GB = [10, 5, 2, 1, 0]
 
 
@@ -30,7 +34,7 @@ def usage(main=11.9, extra_left=6.3, addons=13.4, bonus=1.7, expiry="31-Dec", re
     if extra_left is not None:
         buckets.append(Bucket("extra_gb", "Extra GB", 80.0, 80.0 - extra_left))
     if addons is not None:
-        buckets.append(Bucket("addons", "Add-ons", 20.0, addons))
+        buckets.append(Bucket(ADDON, YOUTH, 20.0, addons, renews=RENEWS))
     if bonus is not None:
         buckets.append(Bucket("bonus", "Bonus", 1.7, bonus))
     return Usage(buckets, expiry, date(2026, 12, 31) if expiry else None, reported_at)
@@ -38,7 +42,7 @@ def usage(main=11.9, extra_left=6.3, addons=13.4, bonus=1.7, expiry="31-Dec", re
 
 def state(**levels):
     """A baselined state for usage() defaults, summary already sent today."""
-    base = {"main": 0, "extra_gb": 1, "addons": 0}
+    base = {"main": 0, "extra_gb": 1, ADDON: 0}
     base.update(levels)
     return {"cycle": "31-Dec", "pending_cycle": None, "levels": base,
             "main_used": 11.9, "last_summary": "2026-12-06"}
@@ -69,7 +73,7 @@ def test_baseline_sends_only_setup_and_records_levels():
     assert result.steps[0].text.startswith("✅ SLT usage alerts running")
     assert "Already passed (no alerts): Extra GB below 10 GB." in result.steps[0].text
     assert result.state == {"cycle": "31-Dec", "pending_cycle": None,
-                            "levels": {"main": 0, "extra_gb": 1, "addons": 0},
+                            "levels": {"main": 0, "extra_gb": 1, ADDON: 0},
                             "main_used": 11.9, "last_summary": "2026-12-06"}
     assert result.steps[0].state == result.state
 
@@ -112,16 +116,16 @@ def test_extra_gb_below_5():
 
 def test_addons_75():
     result = rules.run(state(), usage(addons=15.2), EARLY, CONFIG)
-    assert [t.splitlines()[0] for t in texts(result)] == ["🟠 Add-ons passed 75% used"]
+    assert [t.splitlines()[0] for t in texts(result)] == [HEAD_75]
 
 
 def test_alerts_follow_bucket_order_and_states_accumulate():
     result = rules.run(state(), usage(main=20.4, extra_left=4.9, addons=15.2), EARLY, CONFIG)
-    assert [t.split()[1] for t in texts(result)] == ["Main", "Extra", "Add-ons"]
+    assert [t.split()[1] for t in texts(result)] == ["Main", "Extra", "Youth"]
     first, second, third = (step.state["levels"] for step in result.steps)
-    assert first == {"main": 1, "extra_gb": 1, "addons": 0}
-    assert second == {"main": 1, "extra_gb": 2, "addons": 0}
-    assert third == {"main": 1, "extra_gb": 2, "addons": 1}
+    assert first == {"main": 1, "extra_gb": 1, ADDON: 0}
+    assert second == {"main": 1, "extra_gb": 2, ADDON: 0}
+    assert third == {"main": 1, "extra_gb": 2, ADDON: 1}
     assert result.state == result.steps[-1].state
 
 
@@ -137,11 +141,11 @@ def test_topping_up_extra_gb_rearms_below_2():
 
 
 def test_addon_renewal_rearms_silently():
-    renewed = rules.run(state(addons=2), usage(addons=0.2), EARLY, CONFIG)
+    renewed = rules.run(state(**{ADDON: 2}), usage(addons=0.2), EARLY, CONFIG)
     assert texts(renewed) == []
-    assert renewed.state["levels"]["addons"] == 0
+    assert renewed.state["levels"][ADDON] == 0
     later = rules.run(renewed.state, usage(addons=15.0), EARLY, CONFIG)
-    assert [t.splitlines()[0] for t in texts(later)] == ["🟠 Add-ons passed 75% used"]
+    assert [t.splitlines()[0] for t in texts(later)] == [HEAD_75]
 
 
 # --- missing buckets (D6, D16) --------------------------------------------------------------
@@ -192,9 +196,9 @@ def test_main_used_is_updated():
 
 def test_old_data_adds_as_of_to_alert_headline():
     old = rules.run(state(), usage(addons=15.2, reported_at=EARLY - timedelta(hours=3)), EARLY, CONFIG)
-    assert texts(old)[0].splitlines()[0] == "🟠 Add-ons passed 75% used · as of 03:00"
+    assert texts(old)[0].splitlines()[0] == HEAD_75 + " · as of 03:00"
     fresh = rules.run(state(), usage(addons=15.2, reported_at=EARLY - timedelta(hours=1)), EARLY, CONFIG)
-    assert texts(fresh)[0].splitlines()[0] == "🟠 Add-ons passed 75% used"
+    assert texts(fresh)[0].splitlines()[0] == HEAD_75
 
 
 # --- daily summary (D12) ---------------------------------------------------------------------
@@ -381,3 +385,218 @@ def test_summary_step_includes_the_forecast():
     result = rules.run(not_sent_today(), usage(), at(7, 5), CONFIG)
     assert result.steps[-1].text.splitlines()[-1] == (
         "⚠️ At 2.0 GB/day, Main runs out around 20 Dec, 11 days before reset.")
+
+
+# --- add-ons by name (Phase 3b D2, D3, D4, D9) ------------------------------------------
+
+def with_addons(base, *addons):
+    """usage() with its add-on replaced by the given named add-on buckets."""
+    return Usage([b for b in base.buckets if not b.key.startswith("addon:")] + list(addons),
+                 base.expiry, base.cycle_end, base.reported_at)
+
+
+def youth(used, renews=RENEWS, n=1):
+    label = YOUTH if n == 1 else f"{YOUTH} #{n}"
+    return Bucket(f"addon:{label}", label, 20.0, used, renews=renews)
+
+
+def test_addon_used_up_then_renewed_is_silent_then_warns_again():
+    used_up = rules.run(state(**{ADDON: 1}), usage(addons=20.0), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(used_up)] == [
+        f"⛔ {YOUTH} used up · renews in 6 days (12 Dec)"]
+    renewed_usage = with_addons(usage(), youth(0.0, renews=date(2026, 12, 19)))
+    renewed = rules.run(used_up.state, renewed_usage, EARLY, CONFIG)
+    assert texts(renewed) == []                                  # no renewal message (D8)
+    assert renewed.state["levels"][ADDON] == 0                   # re-armed by the used drop (D3)
+
+
+def test_addon_date_change_alone_does_nothing():
+    moved = with_addons(usage(), youth(20.0, renews=date(2026, 12, 19)))
+    result = rules.run(state(**{ADDON: 2}), moved, EARLY, CONFIG)
+    assert texts(result) == []
+    assert result.state["levels"][ADDON] == 2
+
+
+def test_addon_missing_is_forgotten_and_alerts_when_back():
+    gone = rules.run(state(**{ADDON: 1}), usage(addons=None), EARLY, CONFIG)
+    assert texts(gone) == []
+    assert ADDON not in gone.state["levels"]
+    back = rules.run(gone.state, usage(addons=16.0), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(back)] == [HEAD_75]
+
+
+def test_same_name_addons_warn_independently():
+    both = with_addons(usage(), youth(16.0), youth(2.0, renews=date(2026, 12, 15), n=2))
+    result = rules.run(state(), both, EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(result)] == [HEAD_75]
+    assert result.state["levels"][ADDON] == 1
+    assert result.state["levels"][f"{ADDON} #2"] == 0
+
+
+def test_phase_3a_addons_level_is_dropped_and_warns_once_more():
+    old = state()
+    old["levels"] = {"main": 0, "extra_gb": 1, "addons": 1}      # 3a: one total, 75% passed
+    result = rules.run(old, usage(addons=16.0), EARLY, CONFIG)   # 80%
+    assert [t.splitlines()[0] for t in texts(result)] == [HEAD_75]   # accepted repeat (D9)
+    assert result.state["levels"] == {"main": 0, "extra_gb": 1, ADDON: 1}
+
+
+def test_baseline_records_and_names_each_addon():
+    two = with_addons(usage(), youth(16.0), youth(2.0, n=2))
+    result = rules.run({}, two, datetime(2026, 12, 6, 7, 5, tzinfo=TZ), CONFIG)
+    assert result.state["levels"] == {"main": 0, "extra_gb": 1, ADDON: 1, f"{ADDON} #2": 0}
+    assert result.steps[0].text.splitlines()[-1] == (
+        f"Already passed (no alerts): Extra GB below 10 GB, {YOUTH} 75%.")
+
+
+def test_addons_not_in_buckets_never_alert():
+    config = {**CONFIG, "buckets": ["main", "extra_gb"]}
+    result = rules.run(state(), usage(addons=20.0), EARLY, config)
+    assert texts(result) == []
+    assert ADDON not in result.state["levels"]
+
+
+# --- add-ons list fails (Phase 3b D6, D10) ----------------------------------------------
+
+def failed(base=None, total=13.4):
+    """usage() as main.read_usage builds it when only the add-ons list failed."""
+    base = base or usage()
+    buckets = [b for b in base.buckets if not b.key.startswith("addon:")]
+    if total is not None:
+        buckets.insert(2, Bucket("addons", "Add-ons", 20.0, total))
+    return Usage(buckets, base.expiry, base.cycle_end, base.reported_at, addons_failed=True)
+
+
+MON = datetime(2026, 12, 21, 10, 5, tzinfo=TZ)
+
+
+def top(**keys):
+    """state() with top-level keys changed (state() itself takes levels)."""
+    return {**state(), **keys}
+FAIL_HEAD = "⚠️ Can't read add-on details"
+
+
+def test_failed_list_sends_no_addon_alert_and_keeps_levels():
+    result = rules.run(state(**{ADDON: 1}), failed(total=20.0), EARLY, CONFIG)
+    assert texts(result) == []
+    assert result.state["levels"][ADDON] == 1
+    assert "addons" not in result.state["levels"]
+
+
+def test_failed_list_still_sends_main_alerts():
+    result = rules.run(state(), failed(usage(main=20.4)), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(result)] == ["🟡 Main passed 50% used"]
+
+
+def test_crossing_during_failure_alerts_once_when_the_list_is_back():
+    during = rules.run(state(), failed(total=15.6), EARLY, CONFIG)
+    assert texts(during) == []
+    back = rules.run(during.state, usage(addons=16.0), EARLY + timedelta(hours=1), CONFIG)
+    assert [t.splitlines()[0] for t in texts(back)] == [HEAD_75]
+    again = rules.run(back.state, usage(addons=16.2), EARLY + timedelta(hours=2), CONFIG)
+    assert texts(again) == []
+
+
+def test_summary_shows_the_total_while_the_list_fails():
+    result = rules.run(top(last_summary="2026-12-05"), failed(), datetime(2026, 12, 6, 7, 5, tzinfo=TZ), CONFIG)
+    assert "🟡 Add-ons: 6.6 of 20 GB left (67% used) · details not available" in texts(result)[-1].splitlines()
+
+
+def run_hours(first_state, hours):
+    """Run hourly from MON with the list failing; return {hours after MON: texts}."""
+    current, sent = first_state, {}
+    for h in hours:
+        result = rules.run(current, failed(), MON + timedelta(hours=h), CONFIG)
+        current = result.state
+        sent[h] = [t for t in texts(result) if t.startswith(FAIL_HEAD)]
+    return current, sent
+
+
+def test_failure_warning_after_24_hours_then_once_per_24_hours():
+    start = top()                                  # summaries are filtered out below
+    final, sent = run_hours(start, range(0, 50))
+    warned_at = [h for h, msgs in sent.items() if msgs]
+    assert warned_at == [24, 48]
+    assert sent[24] == [f"{FAIL_HEAD}\nFailing since Mon 21 Dec, 10:05.\n"
+                        "Add-ons show the total only; Main and Extra GB alerts continue."]
+    assert final["addons_failure"]["since"] == MON.isoformat()
+
+
+def test_first_failure_records_since_without_message():
+    result = rules.run(top(last_summary="2026-12-21"), failed(), MON, CONFIG)
+    assert texts(result) == []
+    assert result.state["addons_failure"] == {"since": MON.isoformat(), "warned": None}
+
+
+def test_success_clears_the_failure_silently():
+    failing = top(last_summary="2026-12-22",
+                  addons_failure={"since": MON.isoformat(), "warned": MON.isoformat()})
+    result = rules.run(failing, usage(), MON + timedelta(hours=30), CONFIG)
+    assert texts(result) == []
+    assert "addons_failure" not in result.state
+
+
+def test_failure_warning_comes_after_alerts_and_before_summary():
+    failing = top(last_summary="2026-12-21",
+                  addons_failure={"since": (MON - timedelta(hours=24)).isoformat(), "warned": None})
+    result = rules.run(failing, failed(usage(main=20.4)), MON.replace(day=22, hour=7), CONFIG)
+    heads = [t.splitlines()[0] for t in texts(result)]
+    assert heads == ["🟡 Main passed 50% used", FAIL_HEAD, "📊 SLT data · Tue 22 Dec"]
+    assert result.steps[1].state["addons_failure"]["warned"] == MON.replace(day=22, hour=7).isoformat()
+    assert result.steps[0].state["addons_failure"]["warned"] is None
+
+
+def test_failure_on_first_run_is_recorded_in_the_baseline():
+    result = rules.run({}, failed(), MON, CONFIG)
+    assert result.state["addons_failure"] == {"since": MON.isoformat(), "warned": None}
+
+
+def test_no_failure_warning_when_addons_not_tracked():
+    config = {**CONFIG, "buckets": ["main", "extra_gb"]}
+    failing = top(last_summary="2026-12-21",
+                  addons_failure={"since": (MON - timedelta(hours=30)).isoformat(), "warned": None})
+    assert texts(rules.run(failing, failed(), MON, config)) == []
+
+
+# --- the weekly renewal, end to end (Phase 3b plan 5.3) ---------------------------------
+# Account holder, 12 Dec: at renewal the same add-on shows 0 used and a date 7 days later,
+# right at the renewal time; a used-up add-on stays listed as 20 of 20 until then.
+
+import json
+from pathlib import Path
+
+from slt_alert import slt
+
+ADDONS_REAL = json.loads((Path(__file__).parent / "fixtures" / "addons_real.json").read_text())
+
+
+def addons_reply(used, expiry):
+    reply = copy.deepcopy(ADDONS_REAL)
+    line = reply["dataBundle"]["usageDetails"][0]
+    line.update(used=str(used), remaining=str(20.0 - used), expiry_date=expiry)
+    return reply
+
+
+def test_weekly_renewal_replay():
+    base = usage(addons=None)                     # the usage reply's total is replaced by the list
+    config = CONFIG
+    current = state(**{ADDON: 1})
+    current["last_summary"] = "2026-12-18"
+    seen = []
+    for when, used, expiry in [
+        (datetime(2026, 12, 18, 20, 5, tzinfo=TZ), 20.0, "18-Dec"),   # used up before renewal
+        (datetime(2026, 12, 18, 21, 5, tzinfo=TZ), 20.0, "18-Dec"),   # still listed 20 of 20
+        (datetime(2026, 12, 18, 22, 5, tzinfo=TZ), 0.0, "25-Dec"),    # renewed at ~21:32
+        (datetime(2026, 12, 19, 7, 5, tzinfo=TZ), 1.2, "25-Dec"),     # next morning summary
+    ]:
+        named = slt.parse_addons(addons_reply(used, expiry), when.date())
+        result = rules.run(current, slt.with_addons(base, named), when, config)
+        current = result.state
+        seen.append((texts(result), current["levels"][ADDON]))
+
+    assert seen[0] == ([f"⛔ {YOUTH} used up · renews today (18 Dec)\n"
+                        "Only add-on apps are affected; normal internet continues."], 2)
+    assert seen[1] == ([], 2)                     # no repeat while still used up
+    assert seen[2] == ([], 0)                     # renewal: silent, re-armed (D3, D8)
+    summary_lines = seen[3][0][-1].splitlines()
+    assert f"🟢 {YOUTH}: 18.8 of 20 GB left (6% used) · renews in 6 days (25 Dec)" in summary_lines

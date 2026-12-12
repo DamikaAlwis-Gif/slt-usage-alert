@@ -5,16 +5,30 @@ Formats are defined in specs/message-formats.md; change that file first.
 
 import math
 
+from slt_alert.slt import ADDON_PREFIX
+
 NO_BUCKETS = "No data buckets reported by MySLT."
 MAIN_MISSING = "Main: not reported this time"
 
 # (lowest % used, emoji), highest band first. Fixed, not tied to the thresholds.
 _BANDS = ((100, "⛔"), (90, "🔴"), (75, "🟠"), (50, "🟡"), (0, "🟢"))
 
-# How each bucket is measured for warnings (requirements D5): % used or GB left.
+DETAILS_MISSING = " · details not available"   # the add-ons total, shown when the list failed
+
+# How each kind of bucket is measured for warnings (requirements D5): % used or GB left.
+# Kind "addons" covers every "addon:<name>" bucket (Phase 3b D7).
 PCT, GB_LEFT = "pct", "gb_left"
 MEASURES = {"main": PCT, "extra_gb": GB_LEFT, "addons": PCT}
 THRESHOLD_KEYS = {"main": "main", "extra_gb": "extra_gb_left", "addons": "addons"}
+
+
+def kind(key):
+    """'addons' for any named add-on, else the key itself."""
+    return "addons" if key.startswith(ADDON_PREFIX) else key
+
+
+def is_addon(key):
+    return key.startswith(ADDON_PREFIX)
 
 
 def emoji(pct):
@@ -58,10 +72,14 @@ def gb_limit(limit_gb):
 
 
 def points_for(key, config):
-    """(measure, points) for a bucket key, or (None, []) if it never alerts (e.g. Bonus)."""
-    if key not in MEASURES:
+    """(measure, points) for a bucket key, or (None, []) if it never alerts.
+
+    Bonus and the add-ons total (shown only when the list failed, Phase 3b D6) never alert.
+    """
+    if key == "addons" or kind(key) not in MEASURES:
         return None, []
-    return MEASURES[key], list(config["thresholds"][THRESHOLD_KEYS[key]])
+    k = kind(key)
+    return MEASURES[k], list(config["thresholds"][THRESHOLD_KEYS[k]])
 
 
 def crossed(bucket, measure, points):
@@ -90,6 +108,16 @@ def day_date(d):
     return f"{d:%a} {d.day} {d:%b}"
 
 
+def renews_suffix(bucket, today):
+    """' · renews in 6 days (18 Dec)', 'tomorrow', 'today'; '' without a date (Phase 3b D11)."""
+    renews = getattr(bucket, "renews", None)
+    if renews is None or today is None:
+        return ""
+    n = (renews - today).days
+    when = "today" if n <= 0 else "tomorrow" if n == 1 else f"in {n} days"
+    return f" · renews {when} ({short_date(renews)})"
+
+
 def age_suffix(when, today):
     """' · as of 11:00', or ' · as of 11 Dec, 23:00' on another day; '' when not given (D15)."""
     if when is None:
@@ -105,11 +133,11 @@ def _join(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def bucket_line(bucket):
-    """'🟡 Main: 37.6 of 100 GB left (62% used)'."""
+def bucket_line(bucket, today=None):
+    """'🟡 Main: 37.6 of 100 GB left (62% used)', plus the renewal suffix for an add-on."""
     p = pct(bucket)
     return (f"{emoji(p)} {bucket.label}: {gb_left(bucket)} of {gb_limit(bucket.limit_gb)} GB left "
-            f"({p}% used)")
+            f"({p}% used)" + renews_suffix(bucket, today))
 
 
 def gb_line(bucket, points):
@@ -129,13 +157,22 @@ def _by_key(usage):
     return {bucket.key: bucket for bucket in usage.buckets}
 
 
-def bucket_block(usage, config):
-    """Bucket lines in config order: Extra GB by GB left, Bonus hidden at 0, Main if missing."""
+def bucket_block(usage, config, today=None):
+    """Bucket lines in config order: Extra GB by GB left, Bonus hidden at 0, Main if missing.
+
+    "addons" stands for every named add-on, in list order; the add-ons total appears only when
+    the list could not be read (Phase 3b D1, D6).
+    """
     if not usage.buckets:
         return [NO_BUCKETS]
     by_key = _by_key(usage)
     lines = []
     for key in config["buckets"]:
+        if key == "addons":
+            lines += [bucket_line(b, today) for b in usage.buckets if is_addon(b.key)]
+            if "addons" in by_key:
+                lines.append(bucket_line(by_key["addons"]) + DETAILS_MISSING)
+            continue
         bucket = by_key.get(key)
         if bucket is None:
             if key == "main":
@@ -208,7 +245,7 @@ def alert(key, bucket, passed, usage, today, as_of=None):
 
     as_of: when SLT measured the numbers, only if that is old enough to mention (rules decide).
     """
-    measure = MEASURES[key]
+    measure = MEASURES[kind(key)]
     point = passed[-1]  # most serious
     by_key = _by_key(usage)
     if measure == PCT:
@@ -224,8 +261,16 @@ def alert(key, bucket, passed, usage, today, as_of=None):
         head = (f"⛔ {bucket.label} used up" if point == 0
                 else f"{gb_emoji(point)} {bucket.label}: {gb_left(bucket)} GB left (below {gb_limit(point)} GB)")
         after = _extra_next(point, by_key.get("main"), usage.cycle_end)
-    lines = [head + age_suffix(as_of, today), _passed_line(measure, passed), after]
+    lines = [head + renews_suffix(bucket, today) + age_suffix(as_of, today),
+             _passed_line(measure, passed), after]
     return "\n".join(line for line in lines if line)
+
+
+def addons_failing(since):
+    """'⚠️ Can't read add-on details' (message-formats §7). since: local datetime (3b D10)."""
+    return ("⚠️ Can't read add-on details\n"
+            f"Failing since {day_date(since)}, {since:%H:%M}.\n"
+            "Add-ons show the total only; Main and Extra GB alerts continue.")
 
 
 def new_month(cycle_end, today):
@@ -236,7 +281,7 @@ def new_month(cycle_end, today):
 
 
 def _points_text(key, config):
-    measure, points = points_for(key, config)
+    measure, points = MEASURES[key], config["thresholds"][THRESHOLD_KEYS[key]]
     label = {"main": "Main", "extra_gb": "Extra GB", "addons": "Add-ons"}[key]
     if measure == PCT:
         return f"{label} alerts at {', '.join(str(p) for p in points)}% used."
@@ -244,7 +289,7 @@ def _points_text(key, config):
 
 
 def _passed_item(bucket, point):
-    if MEASURES[bucket.key] == PCT:
+    if MEASURES[kind(bucket.key)] == PCT:
         return f"{bucket.label} {point}%"
     return f"{bucket.label} used up" if point == 0 else f"{bucket.label} below {gb_limit(point)} GB"
 
@@ -260,7 +305,7 @@ def setup(usage, today, config, passed, as_of=None):
     ]
     if sentences[1:]:
         lines.append(" ".join(sentences[1:]))
-    lines += ["", cycle_line(usage.cycle_end, today), *bucket_block(usage, config)]
+    lines += ["", cycle_line(usage.cycle_end, today), *bucket_block(usage, config, today)]
     total = internet_left(usage, config)
     if total:
         lines += ["", total]
@@ -300,7 +345,7 @@ def summary(usage, today, config, as_of=None, fc=None):
         f"📊 SLT data · {day_date(today)}" + age_suffix(as_of, today),
         cycle_line(usage.cycle_end, today),
         "",
-        *bucket_block(usage, config),
+        *bucket_block(usage, config, today),
     ]
     total = internet_left(usage, config)
     if total:

@@ -1,6 +1,7 @@
 """Wiring: load config and env, fetch usage, apply rules, send messages, save state."""
 
 import argparse
+import dataclasses
 import json
 import os
 import re
@@ -137,11 +138,22 @@ def dump(env, which="usage"):
 
 
 def read_usage(env, today):
-    """Log in, read UsageSummary and parse it. Raises SltError."""
+    """Log in, read UsageSummary and the add-ons list, and parse both.
+
+    A failure of the add-ons list alone is printed and flagged, not raised (Phase 3b D6);
+    any other failure raises SltError.
+    """
     session = requests.Session()
     token = slt.login(session, env["SLT_CLIENT_ID"], env["SLT_USERNAME"], env["SLT_PASSWORD"])
     data = slt.get_usage(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
-    return slt.parse(data, today)
+    usage = slt.parse(data, today)
+    try:
+        data = slt.get_vas_bundles(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
+        addons = slt.parse_addons(data, today)
+    except slt.SltError as exc:
+        print(f"Add-ons read failed: {exc}", file=sys.stderr)
+        return dataclasses.replace(usage, addons_failed=True)
+    return slt.with_addons(usage, addons)
 
 
 def run_command(env, args, config_path, state_path, now):

@@ -46,14 +46,17 @@ Rule: **only `rules.py` decides anything.** `messages.py` only says what a messa
 ## Data model, state and rules
 
 ```python
-Bucket(key, label, limit_gb, used_gb)    # remaining_gb, pct_used are derived
-Usage(buckets, expiry, cycle_end, reported_at)
+Bucket(key, label, limit_gb, used_gb, renews=None)   # remaining_gb, pct_used are derived
+Usage(buckets, expiry, cycle_end, reported_at, addons_failed=False)
 ```
 
-Buckets: `main` (only the `Standard` line), `extra_gb`, `addons`, `bonus`; null or zero-limit
-buckets are skipped, MB is converted to GB. The source of each bucket, the `state.json` shape, the
-warning levels and the run order of the rules are decided in
-[`2026-12-12-phase-3a-rules/requirements.md`](2026-12-12-phase-3a-rules/requirements.md); message
+Buckets: `main` (only the `Standard` line), `extra_gb`, one `addon:<name>` per add-on (from the
+add-ons list; the `addons` total from the usage reply only when that list can't be read), `bonus`;
+null or zero-limit buckets are skipped, MB is converted to GB. The source of each bucket, the
+`state.json` shape, the warning levels and the run order of the rules are decided in
+[`2026-12-12-phase-3a-rules/requirements.md`](2026-12-12-phase-3a-rules/requirements.md), and for
+add-ons in
+[`2026-12-12-phase-3b-add-ons-by-name/requirements.md`](2026-12-12-phase-3b-add-ons-by-name/requirements.md); message
 text is in [`message-formats.md`](message-formats.md).
 
 ## Failure handling
@@ -62,6 +65,7 @@ text is in [`message-formats.md`](message-formats.md).
 | --- | --- |
 | Gateway 500 / timeout | Retry 3×, then exit 0 (skipped run); health rule may alert |
 | Login rejected | Exit 0 and log the error; the health rule alerts after 24 h |
+| Add-ons list fails alone | Run continues with the add-ons total; no add-on alerts; one warning per 24 h of failures |
 | Telegram send fails | State is saved after each delivered message; the run stops and the rest are rebuilt next run (a rare duplicate is possible) |
 | Cache lost | Treated as a first run, so there is no alert burst |
 
