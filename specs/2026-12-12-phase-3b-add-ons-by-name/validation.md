@@ -16,7 +16,7 @@ The branch `phase-3b-add-ons-by-name` can merge into `main` only when every box 
         the list returns; 24 h warning at most once per 24 h; cleared on success, no message;
       - renewal replay (plan 5.3): used up → no repeat → renewed silently, level 0 → `(25 Dec)`.
 - [x] Tests make no network calls.
-- [ ] CI is green on the pull request.
+- [x] CI is green on the pull request (#5).
 
 ## 2. Real data checks
 
