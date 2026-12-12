@@ -81,9 +81,19 @@ def _stale(usage, local_now):
 
 
 def _tracked(usage, config):
-    """{key: bucket} for the buckets in config, and the alerting ones in config order."""
-    by_key = {b.key: b for b in usage.buckets if b.key in config["buckets"]}
-    alerting = [key for key in config["buckets"] if messages.points_for(key, config)[0]]
+    """{key: bucket} for the buckets in config, and the alerting keys in display order.
+
+    "addons" in config stands for every named add-on in the reply (Phase 3b D1).
+    """
+    wanted = config["buckets"]
+    by_key = {b.key: b for b in usage.buckets
+              if b.key in wanted or (messages.is_addon(b.key) and "addons" in wanted)}
+    alerting = []
+    for key in wanted:
+        if key == "addons":
+            alerting += [b.key for b in usage.buckets if messages.is_addon(b.key)]
+        elif messages.points_for(key, config)[0]:
+            alerting.append(key)
     return by_key, alerting
 
 
@@ -175,6 +185,9 @@ def run(state, usage, now, config, force_summary=False):
         else:
             levels[key] = len(past)   # same, or lower: any rise counts, re-armed silently
 
+    levels.pop("addons", None)   # Phase 3a's one add-ons total: no migration (3b D9)
+    for key in [k for k in levels if messages.is_addon(k) and k not in by_key]:
+        levels.pop(key)          # an add-on gone from the list is forgotten (3b D4)
     base["levels"] = levels
     if "main" in by_key:
         base["main_used"] = by_key["main"].used_gb

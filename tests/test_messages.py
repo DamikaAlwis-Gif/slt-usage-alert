@@ -10,6 +10,11 @@ from slt_alert.slt import Bucket, Usage
 
 REAL = json.loads((Path(__file__).parent / "fixtures" / "usage_real.json").read_text())
 DUMP_DAY = date(2026, 12, 6)
+YOUTH = "Youth Add-on (7 days)"
+# The add-ons reply matching usage_real.json on 6 Dec (vas_data_summary 13.4 of 20 used).
+REAL_ADDONS = {"isSuccess": True, "dataBundle": {"usageDetails": [
+    {"name": YOUTH, "limit": "20.0", "used": "13.4", "volume_unit": "GB", "expiry_date": "12-Dec"}]}}
+YOUTH_LINE = f"🟡 {YOUTH}: 6.6 of 20 GB left (67% used) · renews in 6 days (12 Dec)"
 TZ = ZoneInfo("Asia/Colombo")
 CONFIG = {
     "timezone": "Asia/Colombo",
@@ -19,19 +24,19 @@ CONFIG = {
     "buckets": ["main", "extra_gb", "addons", "bonus"],
 }
 
-# The summary example in specs/2026-12-12-phase-3a-rules/requirements.md.
+# The summary example in specs/message-formats.md §1.
 REAL_SUMMARY = """\
 📊 SLT data · Sun 6 Dec
 Cycle ends 31 Dec (25 days)
 
 🟢 Main: 28.1 of 40 GB left (29% used)
 🟡 Extra GB: 6.3 GB left
-🟡 Add-ons: 6.6 of 20 GB left (67% used)
+🟡 Youth Add-on (7 days): 6.6 of 20 GB left (67% used) · renews in 6 days (12 Dec)
 
 Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
 ⚠️ At 2.0 GB/day, Main runs out around 20 Dec, 11 days before reset."""
 
-# The set-up example in specs/2026-12-12-phase-3a-rules/requirements.md.
+# The set-up example in specs/message-formats.md §6.
 REAL_SETUP = """\
 ✅ SLT usage alerts running
 Tracking started (first run, or saved state was lost).
@@ -41,10 +46,15 @@ Extra GB alerts at 10, 5, 2, 1, 0 GB left. Add-ons alerts at 75, 100% used.
 Cycle ends 31 Dec (25 days)
 🟢 Main: 28.1 of 40 GB left (29% used)
 🟡 Extra GB: 6.3 GB left
-🟡 Add-ons: 6.6 of 20 GB left (67% used)
+🟡 Youth Add-on (7 days): 6.6 of 20 GB left (67% used) · renews in 6 days (12 Dec)
 
 Internet left: 34.4 GB (Main 28.1 + Extra GB 6.3)
 Already passed (no alerts): Extra GB below 10 GB."""
+
+
+def real_usage():
+    """usage_real.json with the matching add-ons list, as main.read_usage builds it."""
+    return slt.with_addons(slt.parse(REAL, DUMP_DAY), slt.parse_addons(REAL_ADDONS, DUMP_DAY))
 
 
 def with_order(order):
@@ -135,13 +145,13 @@ def test_cycle_line():
 # --- summary --------------------------------------------------------------------
 
 def test_summary_of_real_account():
-    usage = slt.parse(REAL, DUMP_DAY)
+    usage = real_usage()
     fc = rules.forecast(usage, DUMP_DAY)
     assert messages.summary(usage, DUMP_DAY, CONFIG, fc=fc) == REAL_SUMMARY
 
 
 def test_summary_without_forecast_ends_with_internet_left():
-    usage = slt.parse(REAL, DUMP_DAY)
+    usage = real_usage()
     assert messages.summary(usage, DUMP_DAY, CONFIG) == REAL_SUMMARY.rsplit("\n", 1)[0]
 
 
@@ -159,10 +169,10 @@ def test_summary_without_buckets_has_no_forecast():
 
 
 def test_summary_follows_order_and_leaves_out_unlisted():
-    usage = slt.parse(REAL, DUMP_DAY)
+    usage = real_usage()
     text = messages.summary(usage, DUMP_DAY, with_order(["addons", "main"]))
     assert text.splitlines()[3:5] == [
-        "🟡 Add-ons: 6.6 of 20 GB left (67% used)",
+        YOUTH_LINE,
         "🟢 Main: 28.1 of 40 GB left (29% used)",
     ]
 
@@ -249,8 +259,8 @@ def main_b(used):
     return Bucket("main", "Main", 40.0, used)
 
 
-def addons_b(used):
-    return Bucket("addons", "Add-ons", 20.0, used)
+def addons_b(used, renews=date(2026, 12, 25)):
+    return Bucket(f"addon:{YOUTH}", YOUTH, 20.0, used, renews=renews)
 
 
 ALERTS = [
@@ -283,10 +293,10 @@ ALERTS = [
      "Internet slowed until 31 Dec, or buy a pack."),
     ("extra_gb", [10], [extra(9.0)], date(2026, 12, 22),
      "🟡 Extra GB: 9.0 GB left (below 10 GB)"),
-    ("addons", [75], [addons_b(15.0)], date(2026, 12, 22),
-     "🟠 Add-ons passed 75% used\n5.0 of 20 GB left. Only add-on apps are affected."),
-    ("addons", [75, 100], [addons_b(20.0)], date(2026, 12, 22),
-     "⛔ Add-ons used up\nPassed 75 and 100% since the last check.\n"
+    (f"addon:{YOUTH}", [75], [addons_b(15.0)], date(2026, 12, 22),
+     f"🟠 {YOUTH} passed 75% used · renews in 3 days (25 Dec)\n5.0 of 20 GB left. Only add-on apps are affected."),
+    (f"addon:{YOUTH}", [75, 100], [addons_b(20.0)], date(2026, 12, 24),
+     f"⛔ {YOUTH} used up · renews tomorrow (25 Dec)\nPassed 75 and 100% since the last check.\n"
      "Only add-on apps are affected; normal internet continues."),
 ]
 
@@ -312,27 +322,28 @@ def test_alert_age_suffix_on_headline():
     today = date(2026, 12, 12)
     same_day = datetime(2026, 12, 12, 11, 0, tzinfo=TZ)
     other_day = datetime(2026, 12, 11, 23, 0, tzinfo=TZ)
-    text = messages.alert("addons", usage.buckets[0], [75], usage, today, as_of=same_day)
-    assert text.splitlines()[0] == "🟠 Add-ons passed 75% used · as of 11:00"
-    text = messages.alert("addons", usage.buckets[0], [75], usage, today, as_of=other_day)
-    assert text.splitlines()[0] == "🟠 Add-ons passed 75% used · as of 11 Dec, 23:00"
+    key = f"addon:{YOUTH}"
+    text = messages.alert(key, usage.buckets[0], [75], usage, today, as_of=same_day)
+    assert text.splitlines()[0] == f"🟠 {YOUTH} passed 75% used · renews in 13 days (25 Dec) · as of 11:00"
+    text = messages.alert(key, usage.buckets[0], [75], usage, today, as_of=other_day)
+    assert text.splitlines()[0] == f"🟠 {YOUTH} passed 75% used · renews in 13 days (25 Dec) · as of 11 Dec, 23:00"
 
 
 # --- set-up (Phase 3a, D11) --------------------------------------------------------------
 
 def test_setup_of_real_account():
-    usage = slt.parse(REAL, DUMP_DAY)
+    usage = real_usage()
     extra_gb = next(x for x in usage.buckets if x.key == "extra_gb")
     assert messages.setup(usage, DUMP_DAY, CONFIG, [(extra_gb, 10)]) == REAL_SETUP
 
 
 def test_setup_passed_wording_and_none():
-    usage = slt.parse(REAL, DUMP_DAY)
+    usage = real_usage()
     by_key = {x.key: x for x in usage.buckets}
     text = messages.setup(usage, DUMP_DAY, CONFIG,
-                          [(by_key["main"], 50), (by_key["extra_gb"], 0), (by_key["addons"], 100)])
+                          [(by_key["main"], 50), (by_key["extra_gb"], 0), (by_key[f"addon:{YOUTH}"], 100)])
     assert text.splitlines()[-1] == (
-        "Already passed (no alerts): Main 50%, Extra GB used up, Add-ons 100%.")
+        f"Already passed (no alerts): Main 50%, Extra GB used up, {YOUTH} 100%.")
     assert not messages.setup(usage, DUMP_DAY, CONFIG, []).splitlines()[-1].startswith("Already")
 
 
@@ -344,7 +355,7 @@ def test_setup_without_buckets():
 
 
 def test_summary_header_shows_old_data_age():
-    usage = slt.parse(REAL, DUMP_DAY)
+    usage = real_usage()
     when = datetime(2026, 12, 6, 3, 0, tzinfo=TZ)
     assert messages.summary(usage, DUMP_DAY, CONFIG, as_of=when).splitlines()[0] == (
         "📊 SLT data · Sun 6 Dec · as of 03:00")
@@ -376,3 +387,38 @@ def test_new_month_message():
 ])
 def test_forecast_line(fc, expected):
     assert messages.forecast_line(fc, date(2026, 12, 31)) == expected
+
+
+# --- add-ons by name (Phase 3b D2, D6, D11) ---------------------------------------------
+
+@pytest.mark.parametrize("renews, today, suffix", [
+    (date(2026, 12, 18), date(2026, 12, 12), " · renews in 6 days (18 Dec)"),
+    (date(2026, 12, 18), date(2026, 12, 16), " · renews in 2 days (18 Dec)"),
+    (date(2026, 12, 18), date(2026, 12, 17), " · renews tomorrow (18 Dec)"),
+    (date(2026, 12, 18), date(2026, 12, 18), " · renews today (18 Dec)"),
+    (date(2027, 1, 1), date(2026, 12, 28), " · renews in 4 days (1 Jan)"),
+    (None, date(2026, 12, 12), ""),
+])
+def test_renews_suffix(renews, today, suffix):
+    assert messages.renews_suffix(addons_b(3.6, renews=renews), today) == suffix
+
+
+def test_add_on_lines_in_summary_order_and_numbered():
+    second = Bucket(f"addon:{YOUTH} #2", f"{YOUTH} #2", 20.0, 1.0, renews=date(2026, 12, 21))
+    usage = usage_of(main_b(11.9), addons_b(3.6, renews=date(2026, 12, 18)), second)
+    assert messages.bucket_block(usage, CONFIG, date(2026, 12, 12)) == [
+        "🟢 Main: 28.1 of 40 GB left (29% used)",
+        f"🟢 {YOUTH}: 16.4 of 20 GB left (18% used) · renews in 6 days (18 Dec)",
+        f"🟢 {YOUTH} #2: 19.0 of 20 GB left (5% used) · renews in 9 days (21 Dec)",
+    ]
+
+
+def test_add_ons_left_out_when_not_in_buckets():
+    usage = usage_of(main_b(11.9), addons_b(3.6))
+    assert messages.bucket_block(usage, with_order(["main"]), DUMP_DAY) == [
+        "🟢 Main: 28.1 of 40 GB left (29% used)"]
+
+
+def test_setup_names_the_add_on_alert_points_once():
+    lines = messages.setup(real_usage(), DUMP_DAY, CONFIG, []).splitlines()
+    assert lines[3] == "Extra GB alerts at 10, 5, 2, 1, 0 GB left. Add-ons alerts at 75, 100% used."

@@ -8,7 +8,9 @@ import pytest
 
 from slt_alert import main as main_mod
 from slt_alert import slt, telegram
-from tests.test_messages import REAL_SETUP, REAL_SUMMARY
+from tests.test_messages import REAL_ADDONS, REAL_SETUP, REAL_SUMMARY, YOUTH, YOUTH_LINE
+
+ADDON = f"addon:{YOUTH}"
 
 SLT_ENV = {
     "SLT_USERNAME": "someone@example.com",
@@ -150,6 +152,7 @@ FULL_ENV = {**SLT_ENV, "TELEGRAM_BOT_TOKEN": "111:bot-token-never-shown", "TELEG
 def real_slt(monkeypatch):
     monkeypatch.setattr(slt, "login", lambda *a, **kw: "tok-abc")
     monkeypatch.setattr(slt, "get_usage", lambda *a, **kw: copy.deepcopy(REAL))
+    monkeypatch.setattr(slt, "get_vas_bundles", lambda *a, **kw: copy.deepcopy(REAL_ADDONS))
 
 
 @pytest.fixture
@@ -178,7 +181,7 @@ def state_file(tmp_path):
 def baselined(tmp_path, **changes):
     """Write the state a first run leaves for the real fixture on 6 Dec (summary already sent)."""
     state = {"cycle": "31-Dec", "pending_cycle": None,
-             "levels": {"main": 0, "extra_gb": 1, "addons": 0},
+             "levels": {"main": 0, "extra_gb": 1, ADDON: 0},
              "main_used": 11.9, "last_summary": "2026-12-06"}
     state.update(changes)
     state_file(tmp_path).write_text(json.dumps(state))
@@ -195,7 +198,7 @@ def test_first_run_sends_setup_and_saves_state(real_slt, sent, tmp_path, capsys)
     assert sent[0][:2] == ("111:bot-token-never-shown", "4242")
     out = capsys.readouterr()
     assert out.out.strip() == "Sent 1 message(s)."
-    assert saved(tmp_path)["levels"] == {"main": 0, "extra_gb": 1, "addons": 0}
+    assert saved(tmp_path)["levels"] == {"main": 0, "extra_gb": 1, ADDON: 0}
     assert saved(tmp_path)["last_summary"] == "2026-12-06"
     assert "bot-token-never-shown" not in out.out + out.err
     assert_no_secrets(out)
@@ -303,7 +306,7 @@ def test_now_dry_run_follows_config_bucket_order(real_slt, tmp_path, capsys):
     config = CONFIG.replace("[main, extra_gb, addons, bonus]", "[addons, main]")
     assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path, config) == 0
     assert capsys.readouterr().out.splitlines()[3:5] == [
-        "🟡 Add-ons: 6.6 of 20 GB left (67% used)",
+        YOUTH_LINE,
         "🟢 Main: 28.1 of 40 GB left (29% used)",
     ]
 
@@ -394,3 +397,26 @@ def test_missing_thresholds_is_rejected(tmp_path):
     text = "\n".join(line for line in CONFIG.splitlines() if not line.startswith("thresholds"))
     with pytest.raises(main_mod.ConfigError, match="thresholds"):
         main_mod.load_config(write_config(tmp_path, text))
+
+
+# --- add-ons list (Phase 3b D1) -------------------------------------------------------
+
+def test_plain_run_reads_the_add_ons_list_after_usage(monkeypatch, sent, tmp_path, capsys):
+    calls = []
+    monkeypatch.setattr(slt, "login", lambda *a, **kw: calls.append("login") or "tok-abc")
+
+    def get_usage(session, client_id, token, subscriber_id, **kw):
+        calls.append(("usage", client_id, token, subscriber_id))
+        return copy.deepcopy(REAL)
+
+    def get_vas_bundles(session, client_id, token, subscriber_id, **kw):
+        calls.append(("addons", client_id, token, subscriber_id))
+        return copy.deepcopy(REAL_ADDONS)
+
+    monkeypatch.setattr(slt, "get_usage", get_usage)
+    monkeypatch.setattr(slt, "get_vas_bundles", get_vas_bundles)
+    baselined(tmp_path)
+    assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path) == 0
+    assert calls == ["login", ("usage", "client-123", "tok-abc", "94112345678"),
+                     ("addons", "client-123", "tok-abc", "94112345678")]
+    assert YOUTH_LINE in capsys.readouterr().out.splitlines()

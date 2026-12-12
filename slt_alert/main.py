@@ -137,11 +137,13 @@ def dump(env, which="usage"):
 
 
 def read_usage(env, today):
-    """Log in, read UsageSummary and parse it. Raises SltError."""
+    """Log in, read UsageSummary and the add-ons list, and parse both. Raises SltError."""
     session = requests.Session()
     token = slt.login(session, env["SLT_CLIENT_ID"], env["SLT_USERNAME"], env["SLT_PASSWORD"])
     data = slt.get_usage(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
-    return slt.parse(data, today)
+    usage = slt.parse(data, today)
+    addons = slt.get_vas_bundles(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
+    return slt.with_addons(usage, slt.parse_addons(addons, today))
 
 
 def run_command(env, args, config_path, state_path, now):
