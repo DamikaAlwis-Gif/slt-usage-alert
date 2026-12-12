@@ -9,7 +9,7 @@ done on `main` with the Phase 4 wrap-up (D8).
       `config.yaml` key, every flag and `--dump` choice, every setting name, three Mermaid
       blocks, no secret-looking value.
 - [x] Tests make no network calls.
-- [ ] CI is green on the pull request.
+- [x] CI is green on the pull request (#7).
 
 ## 2. Fresh-clone walkthrough (D9)
 
