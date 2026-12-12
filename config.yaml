@@ -1,23 +1,17 @@
-# SLT usage alert: settings. Secrets do NOT go here (see .env.example).
+# SLT usage alert: settings. What each one means and its allowed values: README "Settings".
+# Secrets do NOT go here (see .env.example).
 
-# All times below are local times in this timezone.
-timezone: Asia/Colombo
+timezone: Asia/Colombo          # local time for "07:00" and dates (see README)
 
 thresholds:
-  # Main: % used at which an alert fires. Re-armed when usage drops (e.g. a new month).
-  main: [50, 75, 90, 100]
-  # Add-ons: % used, for each add-on by name. Re-armed when its used drops (weekly renewal).
-  addons: [75, 100]
-  # Extra GB: GB left at which an alert fires (0 = used up). Buying a pack re-arms them.
-  extra_gb_left: [10, 5, 2, 1, 0]
+  main: [50, 75, 90, 100]       # Main: % used that sends a warning (see README)
+  addons: [75, 100]             # each add-on: % used that sends a warning (see README)
+  extra_gb_left: [10, 5, 2, 1, 0]   # Extra GB: GB left that sends a warning (see README)
 
 summary:
-  # Morning summary is sent on the first check at or after this time.
-  after: "07:00"
+  after: "07:00"                # morning summary: first check at or after this time (see README)
 
 health:
-  # Send one health alert when MySLT has not been read successfully for this long.
-  alert_after_hours: 24
+  alert_after_hours: 24         # hours without a good read before the health alert (see README)
 
-# Buckets to report, in display order. Bonus is shown in the summary only.
-buckets: [main, extra_gb, addons, bonus]
+buckets: [main, extra_gb, addons, bonus]   # buckets shown, in this order (see README)
