@@ -435,3 +435,29 @@ def test_addons_total_line_says_details_not_available():
     usage = usage_of(main_b(11.9), Bucket("addons", "Add-ons", 20.0, 13.4))
     assert messages.bucket_block(usage, CONFIG, DUMP_DAY)[1] == (
         "🟡 Add-ons: 6.6 of 20 GB left (67% used) · details not available")
+
+
+# --- health alert (message-formats §5, Phase 4 D4) ---------------------------------
+
+@pytest.mark.parametrize("kind, words", [
+    ("login", "login rejected"), ("gateway", "MySLT gateway error"),
+    ("timeout", "timeout"), ("unexpected", "unexpected response"), ("other", "unexpected response"),
+])
+def test_failure_reason(kind, words):
+    assert messages.failure_reason(kind) == words
+
+
+def test_health_message_example():
+    last_ok = datetime(2026, 12, 3, 5, 5, tzinfo=TZ)
+    now = datetime(2026, 12, 4, 7, 50, tzinfo=TZ)        # 26 h 45 min later
+    assert messages.health(last_ok, now, "login") == (
+        "⚠️ Can't read SLT usage\n"
+        "No successful read for 26 h (last: Thu 3 Dec, 05:05).\n"
+        "Last error: login rejected.\n"
+        "Checks continue every hour.")
+
+
+def test_health_message_never_read():
+    text = messages.health(None, datetime(2026, 12, 4, 7, 5, tzinfo=TZ), "timeout")
+    assert text.splitlines()[1] == "No successful read since setup."
+    assert text.splitlines()[2] == "Last error: timeout."

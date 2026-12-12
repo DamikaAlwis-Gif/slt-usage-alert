@@ -303,3 +303,39 @@ def test_mask_keeps_nulls_and_does_not_modify_input():
     slt.mask(original, SECRETS)
     assert original == sample_usage()
     assert slt.mask(data, SECRETS) == data
+
+
+# --- failure kinds (Phase 4 D4) --------------------------------------------
+
+def test_rejected_login_kind_is_login():
+    with pytest.raises(slt.SltError) as err:
+        do_login(FakeSession(FakeResponse(401, text="")))
+    assert err.value.kind == "login"
+
+
+@pytest.mark.parametrize("failure, kind", [
+    (FakeResponse(500, GATEWAY_500), "gateway"),
+    (FakeResponse(200, GATEWAY_500), "gateway"),
+    (requests.ConnectionError("down"), "gateway"),
+    (requests.Timeout("slow"), "timeout"),
+])
+def test_unavailable_after_retries_kind(failure, kind):
+    with pytest.raises(slt.SltUnavailable) as err:
+        do_login(FakeSession(failure, failure, failure))
+    assert err.value.kind == kind
+
+
+@pytest.mark.parametrize("response", [
+    FakeResponse(200, text="<html>"),
+    FakeResponse(200, {"isSuccess": False, "errorMessege": "nope"}),
+])
+def test_bad_usage_reply_kind_is_unexpected(response):
+    with pytest.raises(slt.SltError) as err:
+        do_usage(FakeSession(response))
+    assert err.value.kind == "unexpected"
+
+
+def test_parse_error_kind_is_unexpected():
+    with pytest.raises(slt.SltError) as err:
+        slt.parse({"isSuccess": True, "dataBundle": None}, None)
+    assert err.value.kind == "unexpected"

@@ -74,7 +74,8 @@ def test_baseline_sends_only_setup_and_records_levels():
     assert "Already passed (no alerts): Extra GB below 10 GB." in result.steps[0].text
     assert result.state == {"cycle": "31-Dec", "pending_cycle": None,
                             "levels": {"main": 0, "extra_gb": 1, ADDON: 0},
-                            "main_used": 11.9, "last_summary": "2026-12-06"}
+                            "main_used": 11.9, "last_summary": "2026-12-06",
+                            "last_ok": "2026-12-06T07:05:00+05:30"}
     assert result.steps[0].state == result.state
 
 
@@ -181,11 +182,11 @@ def test_untracked_buckets_are_ignored():
 
 def test_run_does_not_mutate_input_and_keeps_unknown_keys():
     s = state()
-    s["last_ok"] = "2026-12-06T05:05:00+05:30"
+    s["note"] = "kept as is"
     before = copy.deepcopy(s)
     result = rules.run(s, usage(main=20.4), EARLY, CONFIG)
     assert s == before
-    assert result.state["last_ok"] == "2026-12-06T05:05:00+05:30"
+    assert result.state["note"] == "kept as is"
 
 
 def test_main_used_is_updated():
@@ -600,3 +601,104 @@ def test_weekly_renewal_replay():
     assert seen[2] == ([], 0)                     # renewal: silent, re-armed (D3, D8)
     summary_lines = seen[3][0][-1].splitlines()
     assert f"🟢 {YOUTH}: 18.8 of 20 GB left (6% used) · renews in 6 days (25 Dec)" in summary_lines
+
+
+# --- health alert (Phase 4 D2, D3, D5) ---------------------------------------------
+
+MON_0905 = datetime(2026, 12, 14, 9, 5, tzinfo=TZ)
+
+
+def hat(day, hour, minute=5):
+    return datetime(2026, 12, day, hour, minute, tzinfo=TZ)
+
+
+def test_good_read_records_last_ok_and_clears_read_failure():
+    old = {**state(), "read_failure": {"since": hat(6, 3).isoformat(), "warned": None}}
+    result = rules.run(old, usage(), EARLY, CONFIG)
+    assert result.state["last_ok"] == EARLY.isoformat()
+    assert "read_failure" not in result.state
+    assert texts(result) == []          # no recovery message
+
+
+def test_baseline_records_last_ok():
+    result = rules.run({}, usage(), EARLY, CONFIG)
+    assert result.state["last_ok"] == EARLY.isoformat()
+
+
+def test_health_timeline():
+    """Login broken from Mon 14 Dec 10:00 (requirements timeline)."""
+    current = rules.run(state(), usage(), MON_0905, CONFIG).state
+    assert current["last_ok"] == MON_0905.isoformat()
+
+    expected = {
+        hat(14, 10): None,          # first failure: silent
+        hat(15, 9, 4): None,        # 23 h 59 min since last_ok
+        hat(15, 9, 5): "alert",     # 24 h
+        hat(15, 10): None,
+        hat(16, 9, 4): None,        # warned 23 h 59 min ago
+        hat(16, 9, 5): "alert",     # again after 24 h
+    }
+    for now, outcome in expected.items():
+        result = rules.read_failed(current, now, CONFIG, "login")
+        if outcome is None:
+            assert texts(result) == [], now
+        else:
+            (text,) = texts(result)
+            assert text.startswith("⚠️ Can't read SLT usage"), now
+            assert result.steps[0].state["read_failure"]["warned"] == now.isoformat()
+        current = result.state
+    assert current["read_failure"]["since"] == hat(14, 10).isoformat()
+    assert current["last_ok"] == MON_0905.isoformat()
+
+    back = rules.run(current, usage(), hat(16, 12), CONFIG)
+    assert "read_failure" not in back.state
+    assert back.state["last_ok"] == hat(16, 12).isoformat()
+    assert not any("Can't read" in t for t in texts(back))
+
+
+def test_health_alert_text_uses_last_ok_and_kind():
+    current = {**state(), "last_ok": hat(14, 9).isoformat(),
+               "read_failure": {"since": hat(14, 10).isoformat(), "warned": None}}
+    (text,) = texts(rules.read_failed(current, hat(15, 11), CONFIG, "gateway"))
+    assert text == ("⚠️ Can't read SLT usage\n"
+                    "No successful read for 26 h (last: Mon 14 Dec, 09:05).\n"
+                    "Last error: MySLT gateway error.\n"
+                    "Checks continue every hour.")
+
+
+def test_health_alert_after_configured_hours():
+    config = {**CONFIG, "health": {"alert_after_hours": 6}}
+    current = {**state(), "last_ok": MON_0905.isoformat(),
+               "read_failure": {"since": hat(14, 10).isoformat(), "warned": None}}
+    assert texts(rules.read_failed(current, hat(14, 15, 4), config, "login")) == []
+    assert len(texts(rules.read_failed(current, hat(14, 15, 5), config, "login"))) == 1
+
+
+def test_health_default_hours_without_health_config():
+    config = {k: v for k, v in CONFIG.items() if k != "health"}
+    current = {**state(), "last_ok": MON_0905.isoformat(),
+               "read_failure": {"since": hat(14, 10).isoformat(), "warned": None}}
+    assert len(texts(rules.read_failed(current, hat(15, 9), config, "timeout"))) == 1
+
+
+def test_read_failed_leaves_everything_else_alone():
+    before = {**state(), "last_ok": MON_0905.isoformat()}
+    snapshot = copy.deepcopy(before)
+    result = rules.read_failed(before, hat(14, 10), CONFIG, "login")
+    assert before == snapshot           # pure
+    rest = {k: v for k, v in result.state.items() if k != "read_failure"}
+    assert rest == snapshot
+
+
+def test_failed_first_read_then_good_read_baselines():
+    first = rules.read_failed({}, hat(14, 10), CONFIG, "login")
+    assert texts(first) == []
+    assert first.state == {"read_failure": {"since": hat(14, 10).isoformat(), "warned": None}}
+
+    (text,) = texts(rules.read_failed(first.state, hat(15, 10), CONFIG, "login"))
+    assert "No successful read since setup." in text
+
+    good = rules.run(first.state, usage(), hat(15, 11), CONFIG)
+    (setup,) = texts(good)
+    assert setup.startswith("✅ SLT usage alerts running")
+    assert "read_failure" not in good.state

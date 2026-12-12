@@ -1,6 +1,7 @@
 """All decisions, as pure functions: state + usage + now -> messages and new state.
 
-Decisions are numbered as in specs/2026-12-12-phase-3a-rules/requirements.md.
+Decisions are numbered as in specs/2026-12-12-phase-3a-rules/requirements.md; "3b D…" and
+"Phase 4 D…" refer to those phases' requirements.
 """
 
 import calendar
@@ -12,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from slt_alert import messages
 
-DEFAULT_FAILURE_HOURS = 24          # 3b D10: health.alert_after_hours when not set
+DEFAULT_FAILURE_HOURS = 24          # 3b D10, Phase 4 D2: health.alert_after_hours when not set
 STALE_AFTER = timedelta(hours=2)   # D15: mention the data's age past this
 NEW_MONTH_WAIT = timedelta(hours=6)   # D13: accept a new date even if used never dropped
 USED_DROP = 0.01                       # GB; ignores float noise
@@ -111,7 +112,8 @@ def _baseline(usage, local_now, config, as_of):
         levels[key] = len(past)
         if past:
             passed.append((bucket, past[-1]))
-    state = {"cycle": usage.expiry, "pending_cycle": None, "levels": levels}
+    state = {"cycle": usage.expiry, "pending_cycle": None, "levels": levels,
+             "last_ok": local_now.isoformat()}
     _addons_failure(state, usage, local_now, config)
     if "main" in by_key:
         state["main_used"] = by_key["main"].used_gb
@@ -162,12 +164,41 @@ def _addons_failure(base, usage, local_now, config):
     if not failure:
         base["addons_failure"] = {"since": local_now.isoformat(), "warned": None}
         return False
-    hours = (config.get("health") or {}).get("alert_after_hours", DEFAULT_FAILURE_HOURS)
-    wait = timedelta(hours=hours)
+    wait = _failure_wait(config)
     if local_now - datetime.fromisoformat(failure["since"]) < wait:
         return False
     warned = failure.get("warned")
     return warned is None or local_now - datetime.fromisoformat(warned) >= wait
+
+
+def _failure_wait(config):
+    hours = (config.get("health") or {}).get("alert_after_hours", DEFAULT_FAILURE_HOURS)
+    return timedelta(hours=hours)
+
+
+def read_failed(state, now, config, kind):
+    """A check whose MySLT read failed: track it, and send the health alert when due (Phase 4 D2).
+
+    Due once the last good read (or, with none, the first failed check) is health.alert_after_hours
+    old, then again at most once per that many hours. Pure: `state` is never modified.
+    """
+    local_now = now.astimezone(ZoneInfo(config["timezone"]))
+    base = copy.deepcopy(state)
+    failure = base.get("read_failure")
+    if not failure:
+        base["read_failure"] = {"since": local_now.isoformat(), "warned": None}
+        return Result([], base)
+    wait = _failure_wait(config)
+    last_ok = datetime.fromisoformat(base["last_ok"]) if base.get("last_ok") else None
+    start = last_ok or datetime.fromisoformat(failure["since"])
+    warned = failure.get("warned")
+    due = local_now - start >= wait and (
+        warned is None or local_now - datetime.fromisoformat(warned) >= wait)
+    if not due:
+        return Result([], base)
+    base["read_failure"]["warned"] = local_now.isoformat()
+    last_ok = last_ok.astimezone(local_now.tzinfo) if last_ok else None
+    return Result([Step(messages.health(last_ok, local_now, kind), base)], base)
 
 
 def _summary_time(config):
@@ -180,11 +211,13 @@ def run(state, usage, now, config, force_summary=False):
     local_now = now.astimezone(ZoneInfo(config["timezone"]))
     today = local_now.date()
     as_of = _stale(usage, local_now)
-    if not state:
+    if "levels" not in state:      # first run or lost state; may hold a read_failure (Phase 4 D5)
         return _baseline(usage, local_now, config, as_of)
 
     by_key, alerting = _tracked(usage, config)
     base = copy.deepcopy(state)
+    base["last_ok"] = local_now.isoformat()   # Phase 4 D3; no recovery message
+    base.pop("read_failure", None)
     new_month = _new_month(base, usage, by_key.get("main"), local_now)
     levels = dict(base.get("levels") or {})
     if new_month:

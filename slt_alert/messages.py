@@ -273,6 +273,28 @@ def addons_failing(since):
             "Add-ons show the total only; Main and Extra GB alerts continue.")
 
 
+FAILURE_REASONS = {"login": "login rejected", "gateway": "MySLT gateway error",
+                   "timeout": "timeout", "unexpected": "unexpected response"}
+
+
+def failure_reason(kind):
+    """A failure kind from slt.py in words (message-formats §5, Phase 4 D4)."""
+    return FAILURE_REASONS.get(kind, FAILURE_REASONS["unexpected"])
+
+
+def health(last_ok, now, kind):
+    """'⚠️ Can't read SLT usage' (message-formats §5). last_ok: local datetime or None."""
+    if last_ok is None:
+        since = "No successful read since setup."
+    else:
+        hours = int((now - last_ok).total_seconds() // 3600)
+        since = f"No successful read for {hours} h (last: {day_date(last_ok)}, {last_ok:%H:%M})."
+    return ("⚠️ Can't read SLT usage\n"
+            f"{since}\n"
+            f"Last error: {failure_reason(kind)}.\n"
+            "Checks continue every hour.")
+
+
 def new_month(cycle_end, today):
     """'🔄 New billing cycle: ends 31 Jan (31 days). Alerts start again.' (message-formats §4)."""
     if cycle_end is None:

@@ -157,7 +157,10 @@ def read_usage(env, today):
 
 
 def run_command(env, args, config_path, state_path, now):
-    """One check: read, decide, send each message and save after each delivery (D20)."""
+    """One check: read, decide, send each message and save after each delivery (D20).
+
+    A failed MySLT read exits 0 and goes to the health rule (Phase 4 D6).
+    """
     try:
         config = load_config(config_path)
     except ConfigError as exc:
@@ -170,9 +173,11 @@ def run_command(env, args, config_path, state_path, now):
     try:
         usage = read_usage(env, today)
     except slt.SltError as exc:
+        # Green, not red: the ping goes missing and the health rule alerts (Phase 4 D1, D6).
         print(f"Read failed: {exc}", file=sys.stderr)
-        return 1
-    result = rules.run(current, usage, now, config, force_summary=args.now)
+        result = rules.read_failed(current, now, config, exc.kind)
+    else:
+        result = rules.run(current, usage, now, config, force_summary=args.now)
 
     if args.dry_run:
         print("\n---\n".join(step.text for step in result.steps) or "Nothing to send.")

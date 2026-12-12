@@ -204,14 +204,16 @@ def test_first_run_sends_setup_and_saves_state(real_slt, sent, tmp_path, capsys)
     assert_no_secrets(out)
 
 
-def test_second_run_sends_nothing_and_leaves_state_alone(real_slt, sent, tmp_path, capsys):
+def test_second_run_sends_nothing_and_only_updates_last_ok(real_slt, sent, tmp_path, capsys):
     assert run_now([], FULL_ENV, tmp_path) == 0
-    before = state_file(tmp_path).stat().st_mtime_ns
+    before = json.loads(state_file(tmp_path).read_text())
     capsys.readouterr()
-    assert run_now([], FULL_ENV, tmp_path, now=NOW.replace(hour=8)) == 0
+    later = NOW.replace(hour=8)
+    assert run_now([], FULL_ENV, tmp_path, now=later) == 0
     assert capsys.readouterr().out.strip() == "Nothing to send."
     assert len(sent) == 1
-    assert state_file(tmp_path).stat().st_mtime_ns == before
+    after = json.loads(state_file(tmp_path).read_text())
+    assert after == {**before, "last_ok": later.isoformat()}   # Phase 4 D3
 
 
 def test_alerts_then_summary_in_order(real_slt, sent, tmp_path, capsys):
@@ -325,21 +327,56 @@ def test_missing_config_fails(real_slt, tmp_path, capsys):
     assert out.out == ""
 
 
-def test_read_failure_fails_loud_and_keeps_state(monkeypatch, sent, tmp_path, capsys):
-    baselined(tmp_path)
-    before = state_file(tmp_path).read_text()
-
+def reject_login(monkeypatch):
     def login(*a, **kw):
-        raise slt.SltError("Login rejected (HTTP 401)")
+        raise slt.SltError("Login rejected (HTTP 401)", kind="login")
 
     monkeypatch.setattr(slt, "login", login)
-    assert run_now([], FULL_ENV, tmp_path) == 1
+
+
+def test_read_failure_exits_0_and_records_it(monkeypatch, sent, tmp_path, capsys):
+    """Phase 4 D1, D6: a failed read is green; the first failure sends nothing."""
+    before = baselined(tmp_path)
+    reject_login(monkeypatch)
+    assert run_now([], FULL_ENV, tmp_path) == 0
     out = capsys.readouterr()
     assert out.err.strip() == "Read failed: Login rejected (HTTP 401)"
-    assert out.out == ""
+    assert out.out.strip() == "Nothing to send."
     assert sent == []
-    assert state_file(tmp_path).read_text() == before
+    assert saved(tmp_path) == {**before, "read_failure": {"since": NOW.isoformat(), "warned": None}}
     assert_no_secrets(out)
+
+
+def test_read_failure_sends_the_health_alert_when_due(monkeypatch, sent, tmp_path, capsys):
+    baselined(tmp_path, last_ok="2026-12-05T05:05:00+05:30",
+              read_failure={"since": "2026-12-05T06:05:00+05:30", "warned": None})
+    reject_login(monkeypatch)
+    assert run_now([], FULL_ENV, tmp_path) == 0
+    (text,) = [t for _, _, t in sent]
+    assert text == ("⚠️ Can't read SLT usage\n"
+                    "No successful read for 26 h (last: Sat 5 Dec, 05:05).\n"
+                    "Last error: login rejected.\n"
+                    "Checks continue every hour.")
+    assert capsys.readouterr().out.strip() == "Sent 1 message(s)."
+    assert saved(tmp_path)["read_failure"]["warned"] == NOW.isoformat()
+
+
+def test_read_failure_dry_run_writes_nothing(monkeypatch, sent, tmp_path, capsys):
+    reject_login(monkeypatch)
+    assert run_now(["--dry-run"], SLT_ENV, tmp_path) == 0
+    out = capsys.readouterr()
+    assert out.err.strip() == "Read failed: Login rejected (HTTP 401)"
+    assert out.out.strip() == "Nothing to send."
+    assert not state_file(tmp_path).exists()
+
+
+def test_unavailable_read_exits_0(monkeypatch, sent, tmp_path, capsys):
+    def login(*a, **kw):
+        raise slt.SltUnavailable("Login: MySLT unavailable after 3 attempts (Timeout)", kind="timeout")
+
+    monkeypatch.setattr(slt, "login", login)
+    assert run_now([], FULL_ENV, tmp_path) == 0
+    assert "Read failed: Login: MySLT unavailable" in capsys.readouterr().err
 
 
 def test_corrupt_state_warns_then_baselines(real_slt, sent, tmp_path, capsys):
@@ -452,14 +489,11 @@ def test_unreadable_add_ons_reply_counts_as_a_failure(real_slt, monkeypatch, tmp
     assert "details not available" in out.out
 
 
-def test_login_failure_still_fails_the_run(monkeypatch, sent, tmp_path, capsys):
-    def login(*a, **kw):
-        raise slt.SltError("Login rejected (HTTP 401)")
-
+def test_login_failure_skips_the_add_ons_read(monkeypatch, sent, tmp_path, capsys):
     def never(*a, **kw):
         raise AssertionError("add-ons must not be read without a login")
 
-    monkeypatch.setattr(slt, "login", login)
+    reject_login(monkeypatch)
     monkeypatch.setattr(slt, "get_vas_bundles", never)
-    assert run_now([], FULL_ENV, tmp_path) == 1
+    assert run_now([], FULL_ENV, tmp_path) == 0
     assert capsys.readouterr().err.strip() == "Read failed: Login rejected (HTTP 401)"
