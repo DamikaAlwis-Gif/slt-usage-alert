@@ -37,7 +37,7 @@ The branch `phase-3a-rules` can merge into `main` only when every box below is t
       JSON with `"subscriptionid": "***"` (where present) and no subscriber number or email;
       saved as `tests/fixtures/addons_real.json` and `extragb_real.json`;
       `pytest tests/test_fixtures.py` is green.
-- [ ] **Fresh run sends the set-up message:**
+- [x] **Fresh run sends the set-up message:**
       ```
       $ rm -f state.json; python -m slt_alert.main; echo $?
       Sent 1 message(s).
