@@ -266,6 +266,13 @@ def alert(key, bucket, passed, usage, today, as_of=None):
     return "\n".join(line for line in lines if line)
 
 
+def addons_failing(since):
+    """'⚠️ Can't read add-on details' (message-formats §7). since: local datetime (3b D10)."""
+    return ("⚠️ Can't read add-on details\n"
+            f"Failing since {day_date(since)}, {since:%H:%M}.\n"
+            "Add-ons show the total only; Main and Extra GB alerts continue.")
+
+
 def new_month(cycle_end, today):
     """'🔄 New billing cycle: ends 31 Jan (31 days). Alerts start again.' (message-formats §4)."""
     if cycle_end is None:

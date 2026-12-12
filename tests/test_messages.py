@@ -422,3 +422,16 @@ def test_add_ons_left_out_when_not_in_buckets():
 def test_setup_names_the_add_on_alert_points_once():
     lines = messages.setup(real_usage(), DUMP_DAY, CONFIG, []).splitlines()
     assert lines[3] == "Extra GB alerts at 10, 5, 2, 1, 0 GB left. Add-ons alerts at 75, 100% used."
+
+
+def test_addons_failing_message():
+    since = datetime(2026, 12, 21, 10, 5, tzinfo=TZ)
+    assert messages.addons_failing(since) == (
+        "⚠️ Can't read add-on details\nFailing since Mon 21 Dec, 10:05.\n"
+        "Add-ons show the total only; Main and Extra GB alerts continue.")
+
+
+def test_addons_total_line_says_details_not_available():
+    usage = usage_of(main_b(11.9), Bucket("addons", "Add-ons", 20.0, 13.4))
+    assert messages.bucket_block(usage, CONFIG, DUMP_DAY)[1] == (
+        "🟡 Add-ons: 6.6 of 20 GB left (67% used) · details not available")

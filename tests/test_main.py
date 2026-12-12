@@ -420,3 +420,46 @@ def test_plain_run_reads_the_add_ons_list_after_usage(monkeypatch, sent, tmp_pat
     assert calls == ["login", ("usage", "client-123", "tok-abc", "94112345678"),
                      ("addons", "client-123", "tok-abc", "94112345678")]
     assert YOUTH_LINE in capsys.readouterr().out.splitlines()
+
+
+# --- add-ons list fails (Phase 3b D6) ----------------------------------------------------
+
+def test_add_ons_failure_keeps_the_run_going(real_slt, monkeypatch, sent, tmp_path, capsys):
+    def broken(*a, **kw):
+        raise slt.SltUnavailable("Add-ons read: MySLT unavailable after 3 attempts (gateway error, HTTP 500)")
+
+    monkeypatch.setattr(slt, "get_vas_bundles", broken)
+    baselined(tmp_path, levels={"main": 0, "extra_gb": 0, ADDON: 1}, last_summary="2026-12-05")
+    assert run_now([], FULL_ENV, tmp_path) == 0
+    out = capsys.readouterr()
+    assert out.err.strip() == ("Add-ons read failed: Add-ons read: MySLT unavailable after 3 attempts "
+                               "(gateway error, HTTP 500)")
+    heads = [text.splitlines()[0] for _, _, text in sent]
+    assert heads == ["🟡 Extra GB: 6.3 GB left (below 10 GB)", "📊 SLT data · Sun 6 Dec"]
+    assert "🟡 Add-ons: 6.6 of 20 GB left (67% used) · details not available" in sent[-1][2].splitlines()
+    state = saved(tmp_path)
+    assert state["levels"][ADDON] == 1
+    assert state["addons_failure"]["warned"] is None
+    assert_no_secrets(out)
+
+
+def test_unreadable_add_ons_reply_counts_as_a_failure(real_slt, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(slt, "get_vas_bundles", lambda *a, **kw: {"isSuccess": True})
+    baselined(tmp_path)
+    assert run_now(["--now", "--dry-run"], SLT_ENV, tmp_path) == 0
+    out = capsys.readouterr()
+    assert out.err.strip() == "Add-ons read failed: Add-ons response has no dataBundle"
+    assert "details not available" in out.out
+
+
+def test_login_failure_still_fails_the_run(monkeypatch, sent, tmp_path, capsys):
+    def login(*a, **kw):
+        raise slt.SltError("Login rejected (HTTP 401)")
+
+    def never(*a, **kw):
+        raise AssertionError("add-ons must not be read without a login")
+
+    monkeypatch.setattr(slt, "login", login)
+    monkeypatch.setattr(slt, "get_vas_bundles", never)
+    assert run_now([], FULL_ENV, tmp_path) == 1
+    assert capsys.readouterr().err.strip() == "Read failed: Login rejected (HTTP 401)"

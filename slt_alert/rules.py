@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from slt_alert import messages
 
+DEFAULT_FAILURE_HOURS = 24          # 3b D10: health.alert_after_hours when not set
 STALE_AFTER = timedelta(hours=2)   # D15: mention the data's age past this
 NEW_MONTH_WAIT = timedelta(hours=6)   # D13: accept a new date even if used never dropped
 USED_DROP = 0.01                       # GB; ignores float noise
@@ -111,6 +112,7 @@ def _baseline(usage, local_now, config, as_of):
         if past:
             passed.append((bucket, past[-1]))
     state = {"cycle": usage.expiry, "pending_cycle": None, "levels": levels}
+    _addons_failure(state, usage, local_now, config)
     if "main" in by_key:
         state["main_used"] = by_key["main"].used_gb
     today = local_now.date()
@@ -145,6 +147,27 @@ def _new_month(base, usage, main, local_now):
         return local_now - datetime.fromisoformat(pending["since"]) >= NEW_MONTH_WAIT
     base["pending_cycle"] = {"expiry": expiry, "since": local_now.isoformat()}
     return False
+
+
+def _addons_failure(base, usage, local_now, config):
+    """Track a failing add-ons list in base["addons_failure"]; True when the warning is due (3b D10).
+
+    The warning is due once the list has failed for health.alert_after_hours, then again at most
+    once per that many hours. A successful read clears the record silently.
+    """
+    if not usage.addons_failed or "addons" not in config["buckets"]:
+        base.pop("addons_failure", None)
+        return False
+    failure = base.get("addons_failure")
+    if not failure:
+        base["addons_failure"] = {"since": local_now.isoformat(), "warned": None}
+        return False
+    hours = (config.get("health") or {}).get("alert_after_hours", DEFAULT_FAILURE_HOURS)
+    wait = timedelta(hours=hours)
+    if local_now - datetime.fromisoformat(failure["since"]) < wait:
+        return False
+    warned = failure.get("warned")
+    return warned is None or local_now - datetime.fromisoformat(warned) >= wait
 
 
 def _summary_time(config):
@@ -186,9 +209,11 @@ def run(state, usage, now, config, force_summary=False):
             levels[key] = len(past)   # same, or lower: any rise counts, re-armed silently
 
     levels.pop("addons", None)   # Phase 3a's one add-ons total: no migration (3b D9)
-    for key in [k for k in levels if messages.is_addon(k) and k not in by_key]:
-        levels.pop(key)          # an add-on gone from the list is forgotten (3b D4)
+    if not usage.addons_failed:  # a failed read is not "unsubscribed": levels kept (3b D6)
+        for key in [k for k in levels if messages.is_addon(k) and k not in by_key]:
+            levels.pop(key)      # an add-on gone from the list is forgotten (3b D4)
     base["levels"] = levels
+    failure_due = _addons_failure(base, usage, local_now, config)
     if "main" in by_key:
         base["main_used"] = by_key["main"].used_gb
 
@@ -203,6 +228,11 @@ def run(state, usage, now, config, force_summary=False):
         current = copy.deepcopy(current)
         current["levels"][key] = new_level
         steps.append(Step(text, current))
+    if failure_due:
+        current = copy.deepcopy(current)
+        current["addons_failure"]["warned"] = local_now.isoformat()
+        since = datetime.fromisoformat(current["addons_failure"]["since"]).astimezone(local_now.tzinfo)
+        steps.append(Step(messages.addons_failing(since), current))
 
     # Morning summary, last (D12).
     after_time = local_now.time() >= _summary_time(config)

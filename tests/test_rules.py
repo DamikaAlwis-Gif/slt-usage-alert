@@ -454,3 +454,105 @@ def test_addons_not_in_buckets_never_alert():
     result = rules.run(state(), usage(addons=20.0), EARLY, config)
     assert texts(result) == []
     assert ADDON not in result.state["levels"]
+
+
+# --- add-ons list fails (Phase 3b D6, D10) ----------------------------------------------
+
+def failed(base=None, total=13.4):
+    """usage() as main.read_usage builds it when only the add-ons list failed."""
+    base = base or usage()
+    buckets = [b for b in base.buckets if not b.key.startswith("addon:")]
+    if total is not None:
+        buckets.insert(2, Bucket("addons", "Add-ons", 20.0, total))
+    return Usage(buckets, base.expiry, base.cycle_end, base.reported_at, addons_failed=True)
+
+
+MON = datetime(2026, 12, 21, 10, 5, tzinfo=TZ)
+
+
+def top(**keys):
+    """state() with top-level keys changed (state() itself takes levels)."""
+    return {**state(), **keys}
+FAIL_HEAD = "⚠️ Can't read add-on details"
+
+
+def test_failed_list_sends_no_addon_alert_and_keeps_levels():
+    result = rules.run(state(**{ADDON: 1}), failed(total=20.0), EARLY, CONFIG)
+    assert texts(result) == []
+    assert result.state["levels"][ADDON] == 1
+    assert "addons" not in result.state["levels"]
+
+
+def test_failed_list_still_sends_main_alerts():
+    result = rules.run(state(), failed(usage(main=20.4)), EARLY, CONFIG)
+    assert [t.splitlines()[0] for t in texts(result)] == ["🟡 Main passed 50% used"]
+
+
+def test_crossing_during_failure_alerts_once_when_the_list_is_back():
+    during = rules.run(state(), failed(total=15.6), EARLY, CONFIG)
+    assert texts(during) == []
+    back = rules.run(during.state, usage(addons=16.0), EARLY + timedelta(hours=1), CONFIG)
+    assert [t.splitlines()[0] for t in texts(back)] == [HEAD_75]
+    again = rules.run(back.state, usage(addons=16.2), EARLY + timedelta(hours=2), CONFIG)
+    assert texts(again) == []
+
+
+def test_summary_shows_the_total_while_the_list_fails():
+    result = rules.run(top(last_summary="2026-12-05"), failed(), datetime(2026, 12, 6, 7, 5, tzinfo=TZ), CONFIG)
+    assert "🟡 Add-ons: 6.6 of 20 GB left (67% used) · details not available" in texts(result)[-1].splitlines()
+
+
+def run_hours(first_state, hours):
+    """Run hourly from MON with the list failing; return {hours after MON: texts}."""
+    current, sent = first_state, {}
+    for h in hours:
+        result = rules.run(current, failed(), MON + timedelta(hours=h), CONFIG)
+        current = result.state
+        sent[h] = [t for t in texts(result) if t.startswith(FAIL_HEAD)]
+    return current, sent
+
+
+def test_failure_warning_after_24_hours_then_once_per_24_hours():
+    start = top()                                  # summaries are filtered out below
+    final, sent = run_hours(start, range(0, 50))
+    warned_at = [h for h, msgs in sent.items() if msgs]
+    assert warned_at == [24, 48]
+    assert sent[24] == [f"{FAIL_HEAD}\nFailing since Mon 21 Dec, 10:05.\n"
+                        "Add-ons show the total only; Main and Extra GB alerts continue."]
+    assert final["addons_failure"]["since"] == MON.isoformat()
+
+
+def test_first_failure_records_since_without_message():
+    result = rules.run(top(last_summary="2026-12-21"), failed(), MON, CONFIG)
+    assert texts(result) == []
+    assert result.state["addons_failure"] == {"since": MON.isoformat(), "warned": None}
+
+
+def test_success_clears_the_failure_silently():
+    failing = top(last_summary="2026-12-22",
+                  addons_failure={"since": MON.isoformat(), "warned": MON.isoformat()})
+    result = rules.run(failing, usage(), MON + timedelta(hours=30), CONFIG)
+    assert texts(result) == []
+    assert "addons_failure" not in result.state
+
+
+def test_failure_warning_comes_after_alerts_and_before_summary():
+    failing = top(last_summary="2026-12-21",
+                  addons_failure={"since": (MON - timedelta(hours=24)).isoformat(), "warned": None})
+    result = rules.run(failing, failed(usage(main=20.4)), MON.replace(day=22, hour=7), CONFIG)
+    heads = [t.splitlines()[0] for t in texts(result)]
+    assert heads == ["🟡 Main passed 50% used", FAIL_HEAD, "📊 SLT data · Tue 22 Dec"]
+    assert result.steps[1].state["addons_failure"]["warned"] == MON.replace(day=22, hour=7).isoformat()
+    assert result.steps[0].state["addons_failure"]["warned"] is None
+
+
+def test_failure_on_first_run_is_recorded_in_the_baseline():
+    result = rules.run({}, failed(), MON, CONFIG)
+    assert result.state["addons_failure"] == {"since": MON.isoformat(), "warned": None}
+
+
+def test_no_failure_warning_when_addons_not_tracked():
+    config = {**CONFIG, "buckets": ["main", "extra_gb"]}
+    failing = top(last_summary="2026-12-21",
+                  addons_failure={"since": (MON - timedelta(hours=30)).isoformat(), "warned": None})
+    assert texts(rules.run(failing, failed(), MON, config)) == []
