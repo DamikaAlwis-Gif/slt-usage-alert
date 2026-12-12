@@ -33,17 +33,17 @@ and ends with something that runs or a passing test.
 
 Alerts from the usage reply we already read. Design: `specs/2026-12-12-phase-3a-rules/` (`discovery.md`, `review.md`).
 
-- [ ] **3.0 CI tests:** run `pytest` on push and pull request (moved up from 5.2).
-- [ ] **3.1 State load/save:** `state.json`; missing → empty.
-- [ ] **3.2 Warnings:** one shared rule; % used for Main (50/75/90/100) and Add-ons as one total
+- [x] **3.0 CI tests:** run `pytest` on push and pull request (moved up from 5.2).
+- [x] **3.1 State load/save:** `state.json`; missing → empty.
+- [x] **3.2 Warnings:** one shared rule; % used for Main (50/75/90/100) and Add-ons as one total
       (75/100); GB left for Extra GB (10/5/2/1/0); Bonus summary only; messages say what's next;
       one message lists every point crossed; first-run baseline.
-- [ ] **3.3 Daily summary rule:** once per day after 07:00 SLST; adds "Internet left" (Main + Extra GB).
-- [ ] **3.4 Dump all replies:** `--dump usage|addons|extragb`, masked (incl. `subscriptionid`), so
+- [x] **3.3 Daily summary rule:** once per day after 07:00 SLST; adds "Internet left" (Main + Extra GB).
+- [x] **3.4 Dump all replies:** `--dump usage|addons|extragb`, masked (incl. `subscriptionid`), so
       real replies are captured without pasting browser requests.
-- [ ] **3.5 Cycle reset:** new month detected; warnings start again; send notice.
-- [ ] **3.6 Forecast line:** run-out estimate inside the summary.
-- [ ] **3.7 Hourly run:** plain run loads state → reads MySLT → rules → sends → saves;
+- [x] **3.5 Cycle reset:** new month detected; warnings start again; send notice.
+- [x] **3.6 Forecast line:** run-out estimate inside the summary.
+- [x] **3.7 Hourly run:** plain run loads state → reads MySLT → rules → sends → saves;
       `--dry-run` prints without saving; `--now` forces the summary.
 
 ## Phase 3b: Add-ons by name

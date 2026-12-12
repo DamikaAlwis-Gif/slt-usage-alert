@@ -238,3 +238,10 @@ def summary(usage, today, order, fc, age) -> str
   like Main). Revisit if Bonus ever matters.
 - **Phase 3b input:** capture `--dump addons` before and after the 18 Dec renewal and save masked
   fixtures; they decide issues 15 and 16.
+
+## Changes during the work
+
+| Item | Change | Why |
+| --- | --- | --- |
+| Forecast, Main used up on the reset day | Reads `⛔ Main is used up; it resets today.` instead of "0 days before reset" (`message-formats.md`). | "today before reset" read wrongly. |
+| Env tests (`tests/test_env.py`) | They no longer expect `Config OK`; they stop at a missing config right after the env check. | A plain run now logs in to MySLT; tests never touch the network. |

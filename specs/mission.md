@@ -46,7 +46,6 @@ certain apps.
 - No multiple accounts or users.
 - No bills or payments.
 - No interactive bot commands (`/usage`): they need an always-on process.
-- No night-data alert: the account has no night bucket.
 
 ## Prior art
 
