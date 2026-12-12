@@ -29,30 +29,47 @@ and ends with something that runs or a passing test.
 - [x] **2.2 Summary message:** implement the summary format from 0.3; `--now` sends it; `--dry-run` only prints.
       *First end-to-end run on my machine.*
 
-## Phase 3: Rules (pure, tested)
+## Phase 3a: Rules (pure, tested)
 
+Alerts from the usage reply we already read. Design: `specs/2026-12-12-phase-3a-rules/` (`discovery.md`, `review.md`).
+
+- [ ] **3.0 CI tests:** run `pytest` on push and pull request (moved up from 5.2).
 - [ ] **3.1 State load/save:** `state.json`; missing → empty.
-- [ ] **3.2 Thresholds:** default + per-bucket lists; fire once per cycle; highest only; first-run baseline.
-- [ ] **3.3 Daily summary rule:** once per day after 07:00 SLST.
-- [ ] **3.4 Night alert:** once per night inside 00:00–07:00 SLST.
-- [ ] **3.5 Cycle reset:** detect via expiry change or main-used drop; clear fired; send notice.
+- [ ] **3.2 Warnings:** one shared rule; % used for Main (50/75/90/100) and Add-ons as one total
+      (75/100); GB left for Extra GB (10/5/2/1/0); Bonus summary only; messages say what's next;
+      one message lists every point crossed; first-run baseline.
+- [ ] **3.3 Daily summary rule:** once per day after 07:00 SLST; adds "Internet left" (Main + Extra GB).
+- [ ] **3.4 Dump all replies:** `--dump usage|addons|extragb`, masked (incl. `subscriptionid`), so
+      real replies are captured without pasting browser requests.
+- [ ] **3.5 Cycle reset:** new month detected; warnings start again; send notice.
 - [ ] **3.6 Forecast line:** run-out estimate inside the summary.
+- [ ] **3.7 Hourly run:** plain run loads state → reads MySLT → rules → sends → saves;
+      `--dry-run` prints without saving; `--now` forces the summary.
+
+## Phase 3b: Add-ons by name
+
+Designed after a real add-on renewal has been captured (first one due 18 Dec).
+
+- [ ] **3.8 Add-ons read:** `GetDashboardVASBundles` parser and per-add-on data (fetching is in 3.4).
+- [ ] **3.9 Per-add-on warnings:** each add-on tracked by name with its renewal date; warnings
+      start again when the date changes; "Renews 18 Dec" in alerts and summary.
 
 ## Phase 4: Automate
 
 - [ ] **4.1 Workflow:** `.github/workflows/check.yml`: hourly cron, Python setup, secrets, `workflow_dispatch`
       with `now` input.
-- [ ] **4.2 State in cache:** restore/save `state.json` via `actions/cache`, saving only when it changed.
+- [ ] **4.2 State in cache:** restore the newest `slt-state-*` cache, save `state.json` under a new key
+      `slt-state-<date>-<run number>` only when it changed (a cache key can't be overwritten).
 - [ ] **4.3 Health alert:** 24 h without a successful read → one alert per 24 h.
 - [ ] **4.4 Go live:** private repo, secrets added, first run baselines; watch for one week.
 
 ## Phase 5: Polish
 
 - [ ] **5.1 README:** setup, config reference, re-extracting `SLT_CLIENT_ID` when it rotates.
-- [ ] **5.2 CI tests:** run `pytest` on push.
 
 ## Later (not v1)
 
+- Night data alert (3.4): needs a night bucket, which the account doesn't have (Phase 1 D16).
 - Evening heads-up before the night window.
 - Add-on expiry reminders (`BBVAS/GetDashboardVASBundles`).
 - Interactive `/usage` command (needs an always-on host).
