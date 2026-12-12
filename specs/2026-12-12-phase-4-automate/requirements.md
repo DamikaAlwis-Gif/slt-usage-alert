@@ -167,10 +167,12 @@ def read_failed(state, now, config, kind) -> Result                 # health ale
 # messages.py
 def failure_reason(kind) -> str                                     # "login rejected" … (D4)
 def health(last_ok, now, kind) -> str                               # §5 (D2)
-def run_report(usage, kind, sent) -> str                            # D11
+def read_failed(kind) -> str                                        # "Read failed: login rejected" (D8)
+def run_report(usage, config, sent, kind=None) -> str               # D11; usage None = read failed
 
 # main.py
 def ping(session, url, path="", body=None) -> None                  # D7, D8; never raises
+def write_report(env, line) -> None                                 # D11; GITHUB_STEP_SUMMARY
 ```
 
 ## Open questions

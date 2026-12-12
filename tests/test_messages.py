@@ -461,3 +461,23 @@ def test_health_message_never_read():
     text = messages.health(None, datetime(2026, 12, 4, 7, 5, tzinfo=TZ), "timeout")
     assert text.splitlines()[1] == "No successful read since setup."
     assert text.splitlines()[2] == "Last error: timeout."
+
+
+# --- run report (message-formats "Run report", Phase 4 D11) --------------------------
+
+def test_run_report_read_worked():
+    usage = usage_of(main_b(24.8), Bucket("extra_gb", "Extra GB", 80.0, 71.6), addons_b(3.6),
+                     Bucket("bonus", "Bonus", 1.7, 0.2))
+    assert messages.run_report(usage, CONFIG, 0) == (
+        f"Main 62% used · Extra GB 8.4 GB left · {YOUTH} 18% used · sent 0 messages")
+
+
+def test_run_report_add_ons_total_and_missing_buckets():
+    usage = usage_of(Bucket("addons", "Add-ons", 20.0, 13.4))
+    assert messages.run_report(usage, CONFIG, 1) == "Add-ons 67% used · sent 1 message"
+
+
+def test_run_report_read_failed():
+    assert messages.run_report(None, CONFIG, 1, kind="login") == (
+        "Read failed: login rejected · sent 1 message")
+    assert messages.read_failed("gateway") == "Read failed: MySLT gateway error"
