@@ -556,3 +556,47 @@ def test_no_failure_warning_when_addons_not_tracked():
     failing = top(last_summary="2026-12-21",
                   addons_failure={"since": (MON - timedelta(hours=30)).isoformat(), "warned": None})
     assert texts(rules.run(failing, failed(), MON, config)) == []
+
+
+# --- the weekly renewal, end to end (Phase 3b plan 5.3) ---------------------------------
+# Account holder, 12 Dec: at renewal the same add-on shows 0 used and a date 7 days later,
+# right at the renewal time; a used-up add-on stays listed as 20 of 20 until then.
+
+import json
+from pathlib import Path
+
+from slt_alert import slt
+
+ADDONS_REAL = json.loads((Path(__file__).parent / "fixtures" / "addons_real.json").read_text())
+
+
+def addons_reply(used, expiry):
+    reply = copy.deepcopy(ADDONS_REAL)
+    line = reply["dataBundle"]["usageDetails"][0]
+    line.update(used=str(used), remaining=str(20.0 - used), expiry_date=expiry)
+    return reply
+
+
+def test_weekly_renewal_replay():
+    base = usage(addons=None)                     # the usage reply's total is replaced by the list
+    config = CONFIG
+    current = state(**{ADDON: 1})
+    current["last_summary"] = "2026-12-18"
+    seen = []
+    for when, used, expiry in [
+        (datetime(2026, 12, 18, 20, 5, tzinfo=TZ), 20.0, "18-Dec"),   # used up before renewal
+        (datetime(2026, 12, 18, 21, 5, tzinfo=TZ), 20.0, "18-Dec"),   # still listed 20 of 20
+        (datetime(2026, 12, 18, 22, 5, tzinfo=TZ), 0.0, "25-Dec"),    # renewed at ~21:32
+        (datetime(2026, 12, 19, 7, 5, tzinfo=TZ), 1.2, "25-Dec"),     # next morning summary
+    ]:
+        named = slt.parse_addons(addons_reply(used, expiry), when.date())
+        result = rules.run(current, slt.with_addons(base, named), when, config)
+        current = result.state
+        seen.append((texts(result), current["levels"][ADDON]))
+
+    assert seen[0] == ([f"⛔ {YOUTH} used up · renews today (18 Dec)\n"
+                        "Only add-on apps are affected; normal internet continues."], 2)
+    assert seen[1] == ([], 2)                     # no repeat while still used up
+    assert seen[2] == ([], 0)                     # renewal: silent, re-armed (D3, D8)
+    summary_lines = seen[3][0][-1].splitlines()
+    assert f"🟢 {YOUTH}: 18.8 of 20 GB left (6% used) · renews in 6 days (25 Dec)" in summary_lines

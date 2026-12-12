@@ -30,15 +30,15 @@ Guidance: `CLAUDE.md` (only `rules.py` decides, only `messages.py` writes text, 
 | The add-on works only for certain apps, never affects normal internet | Account holder, Phase 3a `review.md` issue 3 |
 | Buying the same add-on again needs an unsubscribe first, so two with the same name are unlikely | Account holder, Phase 3a `discovery.md` §2.1 |
 | The usage reply also carries the add-ons total (`vas_data_summary`) | `tests/fixtures/usage_real.json` |
-| **UNKNOWN (F1):** at renewal, does `used` reset to 0, `expiry_date` move to `25-Dec`, `timestamp` update? | `--dump addons` 18 Dec ~21:00 and ~22:30 (plan 5) |
-| **UNKNOWN (F2):** is there a gap at renewal (add-on missing, listed twice, new date with old `used`)? | Same captures, plus 19 Dec morning |
-| **UNKNOWN (F3):** does the name stay the same across a renewal? | Same captures |
-| **UNKNOWN (F4):** is the renewal time 21:32 (the `timestamp`)? | After-renewal capture: `timestamp` = 18 Dec 21:32 |
+| **F1:** at renewal the add-on shows `used` back to 0 and `expiry_date` 7 days later (`18-Dec` → `25-Dec`) | Account holder, 12 Dec (plan 5) |
+| **F2:** no gap: the renewed numbers appear right at the renewal time | Account holder, 12 Dec |
+| **F3:** the name stays the same (`Youth Add-on (7 days)`) | Account holder, 12 Dec |
+| **F4:** the renewal happens at the same time of day as the last one (~21:32, the `timestamp`) | Account holder, 12 Dec; `addons_real.json` |
 | **F5:** `vas_data_summary` equals the list's total at the same moment (both 20.0 / 3.6, same `reported_time` `12-Dec-2026 12:47 PM`), so the fallback line shows the same numbers | `--dump usage` and `--dump addons` back to back, 12 Dec 12:47 (plan 5.1); not saved as fixtures, nothing new in them |
-| **UNKNOWN (F6):** is a used-up or unsubscribed add-on still listed (20 of 20) or gone? | Only if it happens; D4 and D6 handle both |
+| **F6:** a used-up add-on stays listed as 20 of 20 until it renews | Account holder, 12 Dec |
+| **UNKNOWN:** is an unsubscribed add-on removed from the list? | Only if it happens; D4 handles it (forgotten) |
 
-D3 (re-arm when `used` drops) works whichever way F1/F2 turn out, so the design does not wait
-for the captures (D12); they are merge checks (D13).
+F1–F6 confirm D3 (re-arm when `used` drops): the renewal is a plain drop from 20 to 0 used.
 
 ## Scope
 
@@ -84,7 +84,7 @@ for the captures (D12); they are merge checks (D13).
 | D10 | **"Can't read add-on details" warning** (follow-up D3). State `addons_failure = {"since": <iso>, "warned": <iso or null>}`: set `since` on the first failed check; when `now − since ≥ health.alert_after_hours` (24 h) and (`warned` is null or `now − warned ≥ 24 h`), send the warning and set `warned`. A successful list removes `addons_failure`; no recovery message. Sent after alerts, before the summary. | Interview Q2. Reuses the 24 h knob of the health alert so there is one setting. |
 | D11 | **Texts** (exact in *Message examples*; `message-formats.md` changed first). Add-on line `🟢 Youth Add-on (7 days): 16.4 of 20 GB left (18% used) · renews in 6 days (18 Dec)`; `renews tomorrow (18 Dec)`, `renews today (18 Dec)` (follow-up D2); no date → no suffix. Alert headlines carry the same suffix, before ` · as of …`. Set-up "Already passed" names the add-on (`Youth Add-on (7 days) 75%`). | Interview Q6 ("name + days left"). |
 | D12 | **Order:** build now from the 12 Dec reply; check against the 18 Dec renewal before merge. Phase 3b merges before Phase 4 starts. | Interview P1, P2. |
-| D13 | **Merge checks:** `pytest` green including the before/after-renewal fixtures; a real `--dry-run` shows the named add-on line; the account holder confirms the texts. | Interview V1. |
+| D13 | **Merge checks:** `pytest` green including a renewal replay built from the account holder's description (F1–F6); a real `--dry-run` shows the named add-on line; the account holder confirms the texts. | Interview V1, changed 12 Dec (see *Changes during the work*). |
 | D14 | One branch, tests first in every group, one commit per task group. | `CLAUDE.md`. |
 
 ## Bucket table (3b)
@@ -161,7 +161,17 @@ def read_usage(env, today) -> Usage   # usage + add-on buckets; Usage.addons_fai
 
 ## Open questions
 
-- F1–F6 above; plan 5 captures them on 18–19 Dec. If `used` does not reset at renewal, D3
-  needs revisiting (the date would then have to be compared).
-- F5: if the usage total and the list disagree, the fallback line can differ from the named
-  lines; accepted, it is only shown while the list fails.
+- Unsubscribing an add-on has not been seen; D4 forgets it.
+- Go-live (Phase 4) will show the first real renewal in the run logs; if it differs from F1–F4,
+  D3 is revisited then.
+
+## Changes during the work
+
+- **Group 2/3 split:** `main.py` reads the add-ons list in groups 3–4, not 2, so every commit
+  keeps a working summary (plan 2.2).
+- **D5 year rule:** "next date on or after today" (follow-up interview), not "closest to today"
+  as first written.
+- **D13 merge check (12 Dec):** the 18–19 Dec `--dump addons` captures were replaced by the
+  account holder's description of the renewal (F1–F6), which they know from the account. The
+  plan 5 replay test is built from `addons_real.json` with those changes applied, instead of
+  captured fixtures. Merge no longer waits for 18 Dec.

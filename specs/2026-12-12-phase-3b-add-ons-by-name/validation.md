@@ -14,16 +14,15 @@ The branch `phase-3b-add-ons-by-name` can merge into `main` only when every box 
         `levels.addons` dropped with one repeat alert; baseline names the add-on; suffix cases;
       - failure (plan 4.1): no add-on alerts and levels kept while failing; no double alert when
         the list returns; 24 h warning at most once per 24 h; cleared on success, no message;
-      - renewal replay (plan 5.3): before → after renewal fixtures: no message, level 0, `(25 Dec)`.
+      - renewal replay (plan 5.3): used up → no repeat → renewed silently, level 0 → `(25 Dec)`.
 - [ ] Tests make no network calls.
 - [ ] CI is green on the pull request.
 
 ## 2. Real data checks
 
-- [ ] Renewal captured: `tests/fixtures/addons_before_renewal.json` (18 Dec, before ~21:32) and
-      `addons_after_renewal.json` (after) exist, masked, and `pytest tests/test_fixtures.py` is green.
-- [ ] F1–F5 in `requirements.md` *Facts relied on* are filled in from the captures (no UNKNOWN
-      left for F1–F5); any contradicted decision is recorded under "Changes during the work".
+- [x] F1–F6 in `requirements.md` *Facts relied on* are filled in (F5 from the 12 Dec dumps, the
+      rest from the account holder, 12 Dec); the change of merge check is recorded under
+      "Changes during the work".
 - [x] A real dry run shows the add-on by name (12 Dec 12:47: `🟢 Youth Add-on (7 days): 16.4 of 20 GB left (18% used) · renews in 6 days (18 Dec)`):
       ```
       $ .venv/bin/python -m slt_alert.main --dry-run --now
@@ -38,8 +37,7 @@ The branch `phase-3b-add-ons-by-name` can merge into `main` only when every box 
 
 ## 3. No secrets tracked
 
-- [ ] Every new fixture shows `"subscriptionid": "***"` and no subscriber number, email or token:
-      `grep -L '"subscriptionid": "\*\*\*"' tests/fixtures/addons_*.json` prints nothing.
+- [ ] No new fixture files: `git diff --stat main -- tests/fixtures` prints nothing.
 - [ ] `git log -p main..` shows no `.env` value; `Add-ons read failed: …` never prints a secret
       (covered by the plan 2.1 test).
 

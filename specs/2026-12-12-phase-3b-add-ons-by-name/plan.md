@@ -82,20 +82,16 @@ group 5 needs the renewal (D12).
 4.3 `pytest` green.
 4.4 Commit: "Keep going when the add-ons read fails (Phase 3b)".
 
-## 5. Renewal on real data (needs 18–19 Dec)
+## 5. Renewal facts (changed 12 Dec: account holder's description instead of captures)
 
-5.1 **Today, with the user:** `--dump usage` and `--dump addons` back to back; compare
-    `vas_data_summary` with `package_summary` (F5). Save as
-    `tests/fixtures/usage_same_time.json` / `addons_same_time.json` only if they show something new.
-5.2 **Fri 18 Dec ~21:00 and ~22:30, Sat 19 Dec morning, with the user:**
-    `python -m slt_alert.main --dump addons > tests/fixtures/addons_<before_renewal|after_renewal|next_morning>.json`;
-    inspect (F1–F4); `pytest tests/test_fixtures.py` green.
-5.3 Write a test replaying before → after (→ next morning) through `parse_addons` and
-    `rules.run`: no renewal message, the level drops to 0, the suffix moves to `(25 Dec)`.
-5.4 If a fixture contradicts a decision (e.g. `used` does not reset, the name changes), stop and
-    agree the change with the user; record it under "Changes during the work" in `requirements.md`.
-5.5 Fill in F1–F5 in `requirements.md` *Facts relied on* from what was seen.
-5.6 Commit: "Check add-ons against the real renewal (Phase 3b)".
+5.1 Done 12 Dec: `--dump usage` and `--dump addons` back to back; totals match (F5). Not saved:
+    nothing new in them.
+5.2 Account holder describes the renewal (F1–F4, F6): 0 used, date +7 days, same name, right at
+    the renewal time; a used-up add-on stays listed until then. Recorded in `requirements.md`.
+5.3 Replay test in `tests/test_rules.py` built from `addons_real.json` with those changes:
+    used up before 21:32 → one `⛔`, no repeat at 21:05 → renewed at 22:05 silent, level 0 →
+    next morning's summary shows `renews in 6 days (25 Dec)`.
+5.4 Commit: "Replay the weekly renewal from the account holder's description (Phase 3b)".
 
 ## 6. Wrap up
 
