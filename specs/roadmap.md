@@ -57,11 +57,14 @@ Design: `specs/2026-12-12-phase-3b-add-ons-by-name/`. Checked against the real r
 
 ## Phase 4: Automate
 
+Design: `specs/2026-12-12-phase-4-automate/`. Merged first, then watched live for a week on `main`.
+
 - [ ] **4.1 Workflow:** `.github/workflows/check.yml`: hourly cron, Python setup, secrets, `workflow_dispatch`
-      with `now` input.
+      with `now` and `dry_run` inputs.
 - [ ] **4.2 State in cache:** restore the newest `slt-state-*` cache, save `state.json` under a new key
-      `slt-state-<date>-<run number>` only when it changed (a cache key can't be overwritten).
-- [ ] **4.3 Health alert:** 24 h without a successful read → one alert per 24 h.
+      `slt-state-<date>-<run number>-<attempt>` only when it changed (a cache key can't be overwritten).
+- [ ] **4.3 Health alert and dead-man's ping:** 24 h without a successful read → one alert per
+      24 h; a failed read exits 0; healthchecks.io ping after each good read; run report line.
 - [ ] **4.4 Go live:** private repo, secrets added, first run baselines; watch for one week.
 
 ## Phase 5: Polish
@@ -75,5 +78,3 @@ Design: `specs/2026-12-12-phase-3b-add-ons-by-name/`. Checked against the real r
 - Add-on expiry reminders (`BBVAS/GetDashboardVASBundles`).
 - Interactive `/usage` command (needs an always-on host).
 - Bill-due reminders.
-- Monitoring the live runs (failure emails, dead-man's switch, red vs green on a failed login):
-  to settle in the Phase 4 spec. Discussion: `backlog/2026-12-12-monitoring-live-runs.md`.

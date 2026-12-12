@@ -44,6 +44,12 @@ the gateway may return `{"httpCode":"500","httpMessage":"URL Open error"}`, whic
 
 Reference: [myslt-alerts docs/myslt-api.md](https://github.com/ri7in/myslt-alerts/blob/main/docs/myslt-api.md)
 
+### healthchecks.io (dead-man's switch)
+
+- `GET <HEALTHCHECK_URL>` after each successful MySLT read: "still alive".
+- `POST <HEALTHCHECK_URL>/log` with `Read failed: <reason>`: recorded text, status unchanged.
+- Free plan; the check alerts when no ping arrives within period + grace (1 h + 1 h).
+
 ### Telegram Bot API
 
 - `POST https://api.telegram.org/bot<TOKEN>/sendMessage` with `chat_id`, `text` → `{"ok": true}`
@@ -58,6 +64,7 @@ Reference: [myslt-alerts docs/myslt-api.md](https://github.com/ri7in/myslt-alert
 | `TELEGRAM_BOT_TOKEN` | Secret | From @BotFather |
 | `TELEGRAM_CHAT_ID` | Secret | Your chat id |
 | `SLT_CLIENT_ID` | Variable | MySLT gateway client id |
+| `HEALTHCHECK_URL` | Secret, optional | healthchecks.io ping URL; unset (e.g. locally) → no ping |
 
 ## Constraints
 

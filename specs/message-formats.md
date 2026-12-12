@@ -186,8 +186,10 @@ Cycle end unknown: `🔄 New billing cycle. Alerts start again.` The next summar
 
 ## 5. Health alert
 
-Sent by `main.py` when a read fails and the last successful read is more than
-`health.alert_after_hours` (24 h) ago, at most once per 24 h. Built in roadmap 4.3.
+Decided by `rules.py` on a check whose MySLT read failed (Phase 4 D2): sent when the last
+successful read (or, if there was none, the first failed check) is at least
+`health.alert_after_hours` (24 h) ago, then at most once per 24 h while reads keep failing. The
+first failed check sends nothing. No message when reads work again.
 
 ```
 ⚠️ Can't read SLT usage
@@ -200,7 +202,7 @@ Checks continue every hour.
 | --- | --- |
 | `26 h` | `now − state.last_ok`, whole hours, rounded down. |
 | `Thu 3 Dec, 05:05` | `state.last_ok` in local time. |
-| `login rejected` | Failure category from `main.py`: `login rejected`, `MySLT gateway error`, `timeout`, `unexpected response`. Never the raw body or a secret. |
+| `login rejected` | The failure's kind from `slt.py` (Phase 4 D4), in words: `login` → `login rejected`, `gateway` → `MySLT gateway error`, `timeout` → `timeout`, `unexpected` → `unexpected response`. Never the raw body or a secret. |
 
 Never read successfully: the second line becomes `No successful read since setup.`
 
@@ -252,6 +254,34 @@ Add-ons show the total only; Main and Extra GB alerts continue.
 | `Mon 21 Dec, 10:05` | `state.addons_failure.since` in local time: the first check whose list read failed. |
 
 No error reason (it is in the run log as `Add-ons read failed: …`) and no recovery message.
+
+---
+
+## Run report (not sent)
+
+One line per plain run, appended to the GitHub Actions run page (`$GITHUB_STEP_SUMMARY`) when
+that variable is set; never sent to Telegram (Phase 4 D11). For reading during the go-live week.
+
+Read worked: the alerting buckets in `buckets` order, then the count of delivered messages:
+
+```
+Main 62% used · Extra GB 8.4 GB left · Youth Add-on (7 days) 18% used · sent 0 messages
+```
+
+Read failed:
+
+```
+Read failed: login rejected · sent 1 message
+```
+
+| Field | Source |
+| --- | --- |
+| `Main 62% used` | % used as in *General rules*, for Main and each add-on by name (`Add-ons` when only the total is known). |
+| `Extra GB 8.4 GB left` | GB left as in *General rules*. |
+| `login rejected` | The same words as §5's last error. |
+| `sent 0 messages` | Messages delivered this run: `1 message`, otherwise `N messages`. |
+
+Buckets SLT didn't report are left out; Bonus is never shown.
 
 ---
 
