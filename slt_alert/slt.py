@@ -19,11 +19,13 @@ class SltError(Exception):
     """MySLT gave a permanent failure (rejected login, isSuccess false, bad data).
 
     `response` is {"http_status": int, "body": parsed JSON or first 200 chars}, when there was one.
+    `kind` is "login", "gateway", "timeout" or "unexpected" (Phase 4 D4).
     """
 
-    def __init__(self, message, response=None):
+    def __init__(self, message, response=None, kind="unexpected"):
         super().__init__(message)
         self.response = response
+        self.kind = kind
 
 
 class SltUnavailable(SltError):
@@ -65,13 +67,16 @@ def _request(session, method, path, *, what, sleep, **kwargs):
             resp = session.request(method, BASE_URL + path, timeout=TIMEOUT, **kwargs)
         except (requests.Timeout, requests.ConnectionError) as exc:
             reason = type(exc).__name__
+            kind = "timeout" if isinstance(exc, requests.Timeout) else "gateway"
         else:
             if not _is_gateway_fault(resp):
                 return resp
             reason = f"gateway error, HTTP {resp.status_code}"
+            kind = "gateway"
         if not waits:
             attempts = len(RETRY_WAITS) + 1
-            raise SltUnavailable(f"{what}: MySLT unavailable after {attempts} attempts ({reason})")
+            raise SltUnavailable(f"{what}: MySLT unavailable after {attempts} attempts ({reason})",
+                                 kind=kind)
         sleep(waits.pop(0))
 
 
@@ -98,7 +103,7 @@ def login(session, client_id, username, password, sleep=time.sleep):
     reason = _reason(body)
     if reason:
         message += ": " + _scrub(reason, [username, password])
-    raise SltError(message, response=_raw(resp))
+    raise SltError(message, response=_raw(resp), kind="login")
 
 
 def _read(session, client_id, token, subscriber_id, path, what, sleep):

@@ -1,7 +1,7 @@
 # Monitoring the live GitHub Actions runs
 
-Discussed 2026-12-12, during Phase 3a. **Not decided.** To be settled in the Phase 4 spec
-(roadmap 4.1, 4.3, 4.4), which records the decision; this file keeps the discussion.
+Decided in `specs/2026-12-12-phase-4-automate/requirements.md` D1 (green + ping); this file
+keeps the discussion from 2026-12-12, during Phase 3a.
 
 ## The question
 

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import requests
 import yaml
 
-from slt_alert import rules, slt, state, telegram
+from slt_alert import messages, rules, slt, state, telegram
 
 REQUIRED_VARS = (
     "SLT_USERNAME",
@@ -30,6 +30,7 @@ SLT_REQUIRED_VARS = ("SLT_USERNAME", "SLT_PASSWORD", "SLT_SUBSCRIBER_ID", "SLT_C
 DEFAULT_ENV_PATH = Path(".env")
 DEFAULT_CONFIG_PATH = Path("config.yaml")
 DEFAULT_STATE_PATH = Path("state.json")
+PING_TIMEOUT = 10  # seconds; one try (Phase 4 D7)
 
 
 class ConfigError(Exception):
@@ -156,8 +157,36 @@ def read_usage(env, today):
     return slt.with_addons(usage, addons)
 
 
+def ping(session, url, path="", body=None):
+    """Tell healthchecks.io: GET <url> (alive) or POST <url><path> with text. Never raises.
+
+    One try; a failure prints the error type only, never the URL (it is a secret) (Phase 4 D7, D8).
+    """
+    try:
+        if body is None:
+            resp = session.get(url + path, timeout=PING_TIMEOUT)
+        else:
+            resp = session.post(url + path, data=body.encode(), timeout=PING_TIMEOUT)
+    except requests.RequestException as exc:
+        print(f"Ping failed: {type(exc).__name__}", file=sys.stderr)
+        return
+    if not 200 <= resp.status_code < 300:
+        print(f"Ping failed: HTTP {resp.status_code}", file=sys.stderr)
+
+
+def write_report(env, line):
+    """Append the run report to the Actions run page when there is one (Phase 4 D11)."""
+    path = env.get("GITHUB_STEP_SUMMARY", "").strip()
+    if path:
+        with open(path, "a", encoding="utf-8") as report:
+            report.write(line + "\n")
+
+
 def run_command(env, args, config_path, state_path, now):
-    """One check: read, decide, send each message and save after each delivery (D20)."""
+    """One check: read, decide, send each message and save after each delivery (D20).
+
+    A failed MySLT read exits 0 and goes to the health rule (Phase 4 D6).
+    """
     try:
         config = load_config(config_path)
     except ConfigError as exc:
@@ -167,25 +196,36 @@ def run_command(env, args, config_path, state_path, now):
         now = datetime.now(ZoneInfo(config["timezone"]))
     today = now.astimezone(ZoneInfo(config["timezone"])).date()
     current = state.load(state_path)
+    session = requests.Session()
+    hc_url = "" if args.dry_run else env.get("HEALTHCHECK_URL", "").strip()
+    usage, kind = None, None
     try:
         usage = read_usage(env, today)
     except slt.SltError as exc:
+        # Green, not red: the ping goes missing and the health rule alerts (Phase 4 D1, D6).
         print(f"Read failed: {exc}", file=sys.stderr)
-        return 1
-    result = rules.run(current, usage, now, config, force_summary=args.now)
+        kind = exc.kind
+        if hc_url:
+            ping(session, hc_url, "/log", messages.read_failed(kind))
+        result = rules.read_failed(current, now, config, kind)
+    else:
+        if hc_url:
+            ping(session, hc_url)
+        result = rules.run(current, usage, now, config, force_summary=args.now)
 
     if args.dry_run:
         print("\n---\n".join(step.text for step in result.steps) or "Nothing to send.")
         return 0
 
-    session = requests.Session()
     for count, step in enumerate(result.steps):
         try:
             telegram.send(session, env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"], step.text)
         except telegram.TelegramError as exc:
             print(exc, file=sys.stderr)   # unsent messages are rebuilt next run
+            write_report(env, messages.run_report(usage, config, count, kind))
             return 1
         state.save(state_path, step.state)
+    write_report(env, messages.run_report(usage, config, len(result.steps), kind))
     if not result.steps:
         if result.state != current:
             state.save(state_path, result.state)
