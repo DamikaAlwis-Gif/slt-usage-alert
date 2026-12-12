@@ -56,13 +56,18 @@ def test_main_all_missing_exits_1_and_lists_all(tmp_path, capsys):
     assert out.err.strip() == "Missing required environment variables: " + ", ".join(REQUIRED_VARS)
 
 
-def test_main_reads_dotenv_and_succeeds(tmp_path, capsys):
-    path = write(tmp_path, "".join(f"{k}={v}\n" for k, v in full_env().items()))
-    code = main(env_path=path, environ={})
+def passes_env_check(tmp_path, env_path, environ, capsys):
+    """Run main up to the step after the env check: a missing config stops it before any read."""
+    code = main(env_path=env_path, environ=environ, config_path=tmp_path / "no-config.yaml",
+                state_path=tmp_path / "state.json")
     out = capsys.readouterr()
-    assert code == 0
-    assert "Config OK" in out.out
     assert SECRET not in out.out + out.err
+    return code == 1 and out.err.startswith("Config error: ")
+
+
+def test_main_reads_dotenv_and_passes_env_check(tmp_path, capsys):
+    path = write(tmp_path, "".join(f"{k}={v}\n" for k, v in full_env().items()))
+    assert passes_env_check(tmp_path, path, {}, capsys)
 
 
 def test_main_one_empty_var_names_only_that_var(tmp_path, capsys):
@@ -79,8 +84,7 @@ def test_real_environment_overrides_dotenv(tmp_path, capsys):
     file_env = full_env(SLT_USERNAME="")
     del file_env["SLT_PASSWORD"]
     path = write(tmp_path, "".join(f"{k}={v}\n" for k, v in file_env.items()))
-    code = main(env_path=path, environ={"SLT_USERNAME": "u", "SLT_PASSWORD": "p"})
-    assert code == 0
+    assert passes_env_check(tmp_path, path, {"SLT_USERNAME": "u", "SLT_PASSWORD": "p"}, capsys)
 
 
 def test_empty_real_variable_overrides_dotenv_value(tmp_path, capsys):

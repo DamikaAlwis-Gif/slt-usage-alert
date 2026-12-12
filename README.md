@@ -28,8 +28,9 @@ You need a bot token and your chat id. Both go in `.env` (git-ignored; copy it f
    ```
 5. **Test it:**
    ```
-   python -m slt_alert.main --now --dry-run   # prints the summary, sends nothing
-   python -m slt_alert.main --now             # sends it; prints "Summary sent."
+   python -m slt_alert.main --dry-run         # prints what a check would send; sends and saves nothing
+   python -m slt_alert.main                   # one check: sends any messages, saves state.json
+   python -m slt_alert.main --now             # same, plus the morning summary whatever the time
    ```
 
 If the token leaks, send `/revoke` to @BotFather to get a new one.

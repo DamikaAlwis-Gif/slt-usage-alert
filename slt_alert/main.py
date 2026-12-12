@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import requests
 import yaml
 
-from slt_alert import messages, rules, slt, telegram
+from slt_alert import rules, slt, state, telegram
 
 REQUIRED_VARS = (
     "SLT_USERNAME",
@@ -28,6 +28,7 @@ SLT_REQUIRED_VARS = ("SLT_USERNAME", "SLT_PASSWORD", "SLT_SUBSCRIBER_ID", "SLT_C
 
 DEFAULT_ENV_PATH = Path(".env")
 DEFAULT_CONFIG_PATH = Path("config.yaml")
+DEFAULT_STATE_PATH = Path("state.json")
 
 
 class ConfigError(Exception):
@@ -135,18 +136,16 @@ def dump(env, which="usage"):
     return 0
 
 
-def build_summary(env, config, now):
-    """Read MySLT and return the summary text. Raises SltError."""
-    today = now.astimezone(ZoneInfo(config["timezone"])).date()
+def read_usage(env, today):
+    """Log in, read UsageSummary and parse it. Raises SltError."""
     session = requests.Session()
     token = slt.login(session, env["SLT_CLIENT_ID"], env["SLT_USERNAME"], env["SLT_PASSWORD"])
     data = slt.get_usage(session, env["SLT_CLIENT_ID"], token, env["SLT_SUBSCRIBER_ID"])
-    usage = slt.parse(data, today)
-    return messages.summary(usage, today, config, fc=rules.forecast(usage, today))
+    return slt.parse(data, today)
 
 
-def now_command(env, args, config_path, now):
-    """--now: build the summary and send it (or print it with --dry-run). Returns the exit code."""
+def run_command(env, args, config_path, state_path, now):
+    """One check: read, decide, send each message and save after each delivery (D20)."""
     try:
         config = load_config(config_path)
     except ConfigError as exc:
@@ -154,31 +153,44 @@ def now_command(env, args, config_path, now):
         return 1
     if now is None:
         now = datetime.now(ZoneInfo(config["timezone"]))
+    today = now.astimezone(ZoneInfo(config["timezone"])).date()
+    current = state.load(state_path)
     try:
-        text = build_summary(env, config, now)
+        usage = read_usage(env, today)
     except slt.SltError as exc:
         print(f"Read failed: {exc}", file=sys.stderr)
         return 1
+    result = rules.run(current, usage, now, config, force_summary=args.now)
+
     if args.dry_run:
-        print(text)
+        print("\n---\n".join(step.text for step in result.steps) or "Nothing to send.")
         return 0
-    try:
-        telegram.send(requests.Session(), env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"], text)
-    except telegram.TelegramError as exc:
-        print(exc, file=sys.stderr)
-        return 1
-    print("Summary sent.")
+
+    session = requests.Session()
+    for count, step in enumerate(result.steps):
+        try:
+            telegram.send(session, env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"], step.text)
+        except telegram.TelegramError as exc:
+            print(exc, file=sys.stderr)   # unsent messages are rebuilt next run
+            return 1
+        state.save(state_path, step.state)
+    if not result.steps:
+        if result.state != current:
+            state.save(state_path, result.state)
+        print("Nothing to send.")
+    else:
+        print(f"Sent {len(result.steps)} message(s).")
     return 0
 
 
 def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
-         config_path=DEFAULT_CONFIG_PATH, now=None):
-    """Run once. Returns the process exit code. now is injectable for tests."""
+         config_path=DEFAULT_CONFIG_PATH, now=None, state_path=DEFAULT_STATE_PATH):
+    """Run once. Returns the process exit code. now and the paths are injectable for tests."""
     parser = argparse.ArgumentParser(prog="python -m slt_alert.main")
     parser.add_argument("--dump", nargs="?", const="usage", choices=sorted(DUMP_READS),
                         help="print one masked MySLT reply (default: usage) and exit")
     parser.add_argument("--now", action="store_true",
-                        help="send the morning summary now")
+                        help="also send the morning summary now, whatever the time")
     parser.add_argument("--dry-run", action="store_true",
                         help="print messages instead of sending them")
     args = parser.parse_args(list(argv))
@@ -197,11 +209,7 @@ def main(argv=(), env_path=DEFAULT_ENV_PATH, environ=None,
 
     if args.dump:
         return dump(env, args.dump)
-    if args.now:
-        return now_command(env, args, config_path, now)
-
-    print("Config OK")
-    return 0
+    return run_command(env, args, config_path, state_path, now)
 
 
 if __name__ == "__main__":
