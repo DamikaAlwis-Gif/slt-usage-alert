@@ -50,8 +50,8 @@ Alerts from the usage reply we already read. Design: `specs/2026-12-12-phase-3a-
 
 Design: `specs/2026-12-12-phase-3b-add-ons-by-name/`. Checked against the real renewal of 18 Dec before merge.
 
-- [ ] **3.8 Add-ons read:** `GetDashboardVASBundles` parser and per-add-on data (fetching is in 3.4).
-- [ ] **3.9 Per-add-on warnings:** each add-on tracked by name; warnings start again when its
+- [x] **3.8 Add-ons read:** `GetDashboardVASBundles` parser and per-add-on data (fetching is in 3.4).
+- [x] **3.9 Per-add-on warnings:** each add-on tracked by name; warnings start again when its
       used drops (renewal); "renews in 6 days (18 Dec)" in alerts and summary; the run continues
       when only the add-ons list fails.
 

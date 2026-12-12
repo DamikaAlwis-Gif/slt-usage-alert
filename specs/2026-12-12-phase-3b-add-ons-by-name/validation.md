@@ -4,7 +4,7 @@ The branch `phase-3b-add-ons-by-name` can merge into `main` only when every box 
 
 ## 1. Tests pass
 
-- [ ] `.venv/bin/pytest` is green and includes:
+- [x] `.venv/bin/pytest` is green and includes:
       - parse (plan 2.1): `addons_real.json` → `addon:Youth Add-on (7 days)` renewing 18 Dec;
         MB, null, zero-limit, empty list; same-name `#2` ordering; year rules; bad reply → `SltError`;
       - read (plan 2.1): list OK → named buckets, no total; add-ons request fails → total kept,
@@ -15,7 +15,7 @@ The branch `phase-3b-add-ons-by-name` can merge into `main` only when every box 
       - failure (plan 4.1): no add-on alerts and levels kept while failing; no double alert when
         the list returns; 24 h warning at most once per 24 h; cleared on success, no message;
       - renewal replay (plan 5.3): used up → no repeat → renewed silently, level 0 → `(25 Dec)`.
-- [ ] Tests make no network calls.
+- [x] Tests make no network calls.
 - [ ] CI is green on the pull request.
 
 ## 2. Real data checks
@@ -37,18 +37,18 @@ The branch `phase-3b-add-ons-by-name` can merge into `main` only when every box 
 
 ## 3. No secrets tracked
 
-- [ ] No new fixture files: `git diff --stat main -- tests/fixtures` prints nothing.
-- [ ] `git log -p main..` shows no `.env` value; `Add-ons read failed: …` never prints a secret
+- [x] No new fixture files: `git diff --stat main -- tests/fixtures` prints nothing.
+- [x] `git log -p --format= main..` shows no `.env` value (12 Dec: 0 matches for all six); `Add-ons read failed: …` never prints a secret
       (covered by the plan 2.1 test).
 
 ## 4. Housekeeping
 
-- [ ] `specs/message-formats.md` has the add-on texts and §7, and no "Add-ons by name … Phase 3b"
+- [x] `specs/message-formats.md` has the add-on texts and §7, and no "Add-ons by name … Phase 3b"
       line left in "Not in v1".
-- [ ] `specs/architecture.md` describes `addons` as add-ons by name with the total as fallback.
-- [ ] Only `rules.py` decides, only `messages.py` writes text, I/O only in `slt.py`/`main.py`:
+- [x] `specs/architecture.md` describes `addons` as add-ons by name with the total as fallback.
+- [x] Only `rules.py` decides, only `messages.py` writes text, I/O only in `slt.py`/`main.py`:
       `grep -n "renews\|details not available\|Can't read add-on" slt_alert/*.py` finds text only
       in `messages.py`.
-- [ ] No new dependency: `git diff main -- requirements*.txt` is empty.
-- [ ] Roadmap items 3.8 and 3.9 ticked in `specs/roadmap.md`, 3.9 reworded (plan 1.3).
-- [ ] Any decision changed during the work is recorded in `requirements.md`.
+- [x] No new dependency: `git diff main -- requirements*.txt` is empty.
+- [x] Roadmap items 3.8 and 3.9 ticked in `specs/roadmap.md`, 3.9 reworded (plan 1.3).
+- [x] Any decision changed during the work is recorded in `requirements.md`.
