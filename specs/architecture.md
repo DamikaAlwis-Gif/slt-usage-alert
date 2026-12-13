@@ -78,9 +78,9 @@ text is in [`message-formats.md`](message-formats.md).
 Main timer: [cron-job.org](https://cron-job.org) calls the `workflow_dispatch` API
 (`POST …/actions/workflows/check.yml/dispatches`, body `{"ref":"main"}`) at `17 * * * *`
 Asia/Colombo. It uses a fine-grained token limited to this repository with **Actions: Read and
-write**, stored only in cron-job.org. GitHub's own `schedule` cron `36 * * * *` (UTC) = :06 SLST
-stays as a backup: from 12 Dec 2026 it never fired once in ~19 slots, and GitHub doesn't promise
-scheduled runs. Times are checked in code against `Asia/Colombo`, so late or extra runs still
-behave correctly. `concurrency: slt-check` prevents overlapping runs.
+write**, stored only in cron-job.org. The workflow has no `schedule` of its own: GitHub's cron
+never fired in ~19 slots from 12 Dec 2026, and in a public repo GitHub switches a scheduled
+workflow off after 60 days without a commit, after which it refuses the API calls too. Times are
+checked in code against `Asia/Colombo`, so late runs still behave correctly. `concurrency: slt-check` prevents overlapping runs.
 `state.json` lives in the Actions cache: each run restores the newest `slt-state-*` entry and
 saves a new one only when the file changed (a cache key can't be overwritten).

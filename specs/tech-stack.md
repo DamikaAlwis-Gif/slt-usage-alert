@@ -7,7 +7,7 @@
 | Config | `config.yaml` via `PyYAML` | Easy to read and edit by hand. |
 | Timezone | `zoneinfo` (stdlib), `Asia/Colombo` | No extra dependency. GitHub cron runs in UTC. |
 | Tests | `pytest` | Pure-logic tests with no network. |
-| Scheduler | GitHub Actions `schedule` (hourly) + `workflow_dispatch` | Free, no server. |
+| Scheduler | cron-job.org (hourly) calling GitHub Actions `workflow_dispatch` | Free, no server; GitHub's own `schedule` never fired. |
 | State | `state.json` kept in the GitHub Actions cache | No commits back to the repo; same pattern as myslt-alerts. |
 | Notifications | Telegram Bot API `sendMessage` | Free, instant push, one HTTPS call. |
 | Data source | MySLT backend (unofficial) | No official SLT API exists. |
@@ -28,7 +28,7 @@ Dev only: `pytest`. Nothing else: no frameworks, no database, no Docker.
 
 - Base URL: `https://omniscapp.slt.lk/slt/ext/api`
 - Header on every call: `X-IBM-Client-Id: <SLT_CLIENT_ID>` (public value from SLT's web bundle;
-  kept in a repo variable because it has rotated before)
+  kept in a repo secret, so public run logs don't show it; it has rotated before)
 - `POST /Account/Login`: form fields `username`, `password`, `channelID=WEB` → `accessToken`
 - `GET /BBVAS/UsageSummary?subscriberID=94XXXXXXXXX`: `Authorization: Bearer <token>`
 - `GET /BBVAS/GetDashboardVASBundles?subscriberID=…`: one `usageDetails` line per add-on

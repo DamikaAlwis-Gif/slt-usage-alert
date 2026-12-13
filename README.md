@@ -186,19 +186,19 @@ GitHub keeps hidden; nobody can read them back, not even you).
 
 On github.com, open the repository → **Settings** → **Secrets and variables** → **Actions**.
 
-1. On the **Secrets** tab, click **New repository secret** for each of these, with the same
-   value as in your `.env`:
-   `SLT_USERNAME`, `SLT_PASSWORD`, `SLT_SUBSCRIBER_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
-2. On the **Variables** tab, click **New repository variable**: name `SLT_CLIENT_ID`, same value
-   as in `.env`. (It's a variable, not a secret, because it's public and changes sometimes.)
+On the **Secrets** tab, click **New repository secret** for each of these, with the same value
+as in your `.env`:
+`SLT_USERNAME`, `SLT_PASSWORD`, `SLT_SUBSCRIBER_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
+`SLT_CLIENT_ID`. (`SLT_CLIENT_ID` isn't really secret, but a secret keeps it out of the run logs,
+which anyone can read if the repository is public.)
 
 Or, in a normal terminal inside the project folder, run `gh secret set SLT_PASSWORD` (and so on)
-and paste the value when it asks, and `gh variable set SLT_CLIENT_ID` for the variable.
+and paste the value when it asks.
 
 > ⚠️ Don't type these at Claude Code's `!` prompt: it can't take the pasted value and saves an
 > empty secret.
 
-✅ **You should see** five secrets and one variable listed (names only, never the values).
+✅ **You should see** six secrets listed (names only, never the values).
 
 ### Step 6: Set up the "is it still running?" alarm
 
@@ -212,7 +212,7 @@ healthchecks.io alerts you.
 4. Copy the check's **Ping URL** (`https://hc-ping.com/…`) and add it as a GitHub secret named
    `HEALTHCHECK_URL` (same place as Step 5). Copy the whole URL, starting with `https://`.
 
-✅ **You should see** six secrets on GitHub now. This one is optional: without it everything
+✅ **You should see** seven secrets on GitHub now. This one is optional: without it everything
 works, you just don't get this alarm.
 
 ### Step 7: Get an email if a run breaks
@@ -239,8 +239,9 @@ Next, make it run by itself every hour (Step 9).
 
 ### Step 9: Turn on the hourly timer
 
-GitHub has its own timer (set to :06 past each hour), but GitHub doesn't promise to use it: for
-this project it never started. So a free outside service,
+GitHub has its own timer, but it doesn't promise to use it (for this project it never started),
+and in a public repository it switches the whole workflow off after 60 days without a commit. So
+the workflow has no timer of its own, and a free outside service,
 [cron-job.org](https://cron-job.org), presses the **Run workflow** button for you every hour. It
 needs a GitHub token: a key that can only start this one workflow.
 
@@ -295,7 +296,7 @@ ones you started by hand on the Actions page; that's normal.
 - [ ] Step 1: tests pass on your computer
 - [ ] Step 2: `--dump` shows your usage
 - [ ] Step 3–4: `--dry-run --now` prints the "alerts running" message
-- [ ] Step 5–6: six secrets and one variable on GitHub
+- [ ] Step 5–6: seven secrets on GitHub
 - [ ] Step 7: failure emails on
 - [ ] Step 8: the set-up message arrived on Telegram
 - [ ] Step 9: cron-job.org's test run shows `204` and saves
@@ -324,7 +325,7 @@ If a value is wrong, the run stops with `Config error: …` and shows red on Git
 the failure email). Fix the file and push again.
 
 The other settings are the six from Steps 2–6, plus the optional `HEALTHCHECK_URL`. On your
-computer they live in `.env`; on GitHub, in secrets (and the `SLT_CLIENT_ID` variable).
+computer they live in `.env`; on GitHub, in secrets.
 
 **Command options** (on your computer: `.venv/bin/python -m slt_alert.main …`):
 
@@ -380,25 +381,23 @@ failure email goes to your GitHub email address (to be confirmed after the first
 
 | You see… | It means… | Do this |
 | --- | --- | --- |
-| `⚠️ Can't read SLT usage … login rejected` | Your MySLT password changed, or MySLT changed its client code | Update the `SLT_PASSWORD` secret. If that wasn't it, find `SLT_CLIENT_ID` again (Step 2) and update the variable |
+| `⚠️ Can't read SLT usage … login rejected` | Your MySLT password changed, or MySLT changed its client code | Update the `SLT_PASSWORD` secret. If that wasn't it, find `SLT_CLIENT_ID` again (Step 2) and update that secret |
 | `⚠️ Can't read SLT usage … MySLT gateway error` or `timeout` | MySLT itself is down | Nothing. It fixes itself when MySLT is back |
 | `⚠️ Can't read add-on details` | Only the add-ons list can't be read | Nothing. Main and Extra GB warnings keep working |
 | healthchecks.io says the check is **down** | No good read for about 2 hours | Open **Actions**: no recent runs → check the job's history on cron-job.org (`401`: the token expired, make a new one, Step 9) and `gh workflow enable check.yml`; red runs → open the log |
 | A red ❌ run and a GitHub email | The run crashed: a settings mistake (`Config error`), Telegram failing, or a bug | `gh run view <run id> --log-failed` shows why |
-| `Missing required environment variables: …` in a log | A secret or the variable is missing on GitHub | Add the names it lists (Step 5) |
+| `Missing required environment variables: …` in a log | A secret is missing on GitHub | Add the names it lists (Step 5) |
 | `Ping failed: InvalidURL` in a log | `HEALTHCHECK_URL` isn't a full `https://…` address | Set the secret again with the whole Ping URL (Step 6) |
 | A second `✅ SLT usage alerts running` message | The saved notes were lost (cache emptied) | Nothing. It starts fresh, without a burst of warnings |
 | No runs at :17 | cron-job.org isn't pressing the button | Open the job on cron-job.org: is it on? Its history shows GitHub's answer; fix it with the Step 9 table |
 
 ## Costs and limits
 
-- **GitHub:** free for private repositories up to about 2,000 minutes a month. This uses about
-  720 (one short run an hour; each run counts as at least 1 minute) (to be confirmed after the
-  first week). Check under **Settings** → **Billing**.
-- **Timing:** cron-job.org starts runs on the minute. GitHub's own timer (:06) is kept as a
-  backup; if it ever starts working, the extra runs are harmless (they never overlap, and the
-  notes stop repeat messages) but use about twice the minutes, still under the free 2,000. A run
-  that starts late is fine: "after 07:00" means the first check at or after 07:00.
+- **GitHub:** free and unlimited for public repositories. A private one gets about 2,000
+  minutes a month; this uses about 720 (one short run an hour; each run counts as at least 1
+  minute). Check under **Settings** → **Billing**.
+- **Timing:** cron-job.org starts runs on the minute. A run that starts late is fine: "after
+  07:00" means the first check at or after 07:00.
 - **cron-job.org:** free. The token expires after a year: make a new one (Step 9) and paste it
   into the job's `Authorization` header before then.
 - **Cache:** notes unused for 7 days are deleted. Hourly runs keep them in use.

@@ -32,9 +32,11 @@ def step(job, uses=None, name=None):
     return matches[0]
 
 
-def test_hourly_schedule_and_manual_inputs(flow):
+def test_started_only_by_run_workflow_with_manual_inputs(flow):
+    # No `schedule`: cron-job.org presses Run hourly, and a public repo's scheduled
+    # workflow is switched off after 60 days without a commit (dispatch included).
     on = triggers(flow)
-    assert on["schedule"] == [{"cron": "36 * * * *"}]
+    assert set(on) == {"workflow_dispatch"}
     inputs = on["workflow_dispatch"]["inputs"]
     assert set(inputs) == {"now", "dry_run"}
     assert all(i["type"] == "boolean" and i["default"] is False for i in inputs.values())
@@ -46,15 +48,14 @@ def test_no_overlap_read_only_and_short(flow, job):
     assert job["timeout-minutes"] == 5
 
 
-def test_run_step_gets_every_secret_and_the_client_id_variable(job):
+def test_run_step_gets_every_value_from_secrets(job):
     run = step(job, name="Check usage")
     assert "python -m slt_alert.main" in run["run"]
     refs = {name: value for name, value in run["env"].items()
             if "secrets." in str(value) or "vars." in str(value)}
     assert set(refs) == set(REQUIRED_VARS) | {"HEALTHCHECK_URL"}
     for name, value in refs.items():
-        source = "vars" if name == "SLT_CLIENT_ID" else "secrets"
-        assert value == f"${{{{ {source}.{name} }}}}"
+        assert value == f"${{{{ secrets.{name} }}}}"   # vars are printed in public logs
 
 
 def test_inputs_reach_the_run_through_env_not_inline(job):
