@@ -3,6 +3,10 @@
 Tells you on Telegram how much SLT Fibre data you have left, and warns you before it runs out.
 It runs by itself every hour on GitHub, for free. Your computer doesn't need to be on.
 
+> **Unofficial.** Not made by or connected to SLT-Mobitel. It reads your own MySLT account the
+> same way the MySLT website does, at most once an hour. Free to use under the
+> [MIT license](LICENSE), with no guarantee.
+
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [Setup guide](#setup-guide)
@@ -85,16 +89,19 @@ About 30 minutes. Do the steps in order; each one ends with what you should see.
 - [ ] Your **MySLT login** (the email and password you use in the MySLT app or website)
 - [ ] Your **SLT Fibre number** (e.g. `0112345678`)
 - [ ] **Telegram** on your phone
-- [ ] A **GitHub account**, with this project in it (keep the repository **private**)
+- [ ] A **GitHub account**, with your own **private** copy of this project (Step 1)
 - [ ] A computer with **Python 3.12** and **git**, and the GitHub command line `gh`
       (signed in with `gh auth login`)
 
 ### Step 1: Get the code
 
-Open a terminal and run:
+1. On this project's GitHub page, click **Use this template** → **Create a new repository**.
+   Name it `slt-usage-alert` and choose **Private**: your run logs show your usage, and a private
+   copy keeps them to you.
+2. Open a terminal and run (with your own GitHub name in place of `<you>`):
 
 ```
-git clone https://github.com/DamikaAlwis-Gif/slt-usage-alert.git
+git clone https://github.com/<you>/slt-usage-alert.git
 cd slt-usage-alert
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt

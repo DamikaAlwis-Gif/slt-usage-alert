@@ -70,3 +70,11 @@ def test_outside_timer_setup():
     assert "/actions/workflows/check.yml/dispatches" in README
     assert "Read and write" in README
     assert "17 * * * *" in README
+
+
+def test_public_repo_basics():
+    """Public repo: MIT license, an unofficial note up top, and a private copy from the template."""
+    assert (ROOT / "LICENSE").read_text().startswith("MIT License")
+    assert "Unofficial" in README.split("## ")[0]
+    assert "Use this template" in README
+    assert "MIT" in README
