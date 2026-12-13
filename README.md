@@ -31,14 +31,15 @@ every message: [`specs/message-formats.md`](specs/message-formats.md).
 
 ## How it works
 
-Every hour GitHub lends the project a computer for about 20 seconds. On it, the app reads your
+Every hour a free outside timer ([cron-job.org](https://cron-job.org)) presses this project's
+**Run workflow** button, and GitHub lends the project a computer for about 20 seconds. On it, the app reads your
 usage from MySLT (the same data the MySLT app shows), decides if anything is worth telling
 you, sends it to Telegram, and saves a small notes file (`state.json`) so it remembers what it
 already told you.
 
 ```mermaid
 flowchart TD
-    A["⏰ GitHub timer<br/>every hour at :06"] --> B["GitHub lends a computer"]
+    A["⏰ cron-job.org timer<br/>every hour at :17"] --> B["GitHub lends a computer"]
     B --> C["Load the notes from last time<br/>(state.json)"]
     C --> D["Log in to MySLT<br/>and read your usage"]
     D --> E["✅ Tell healthchecks.io<br/>'I'm alive'"]
@@ -234,9 +235,60 @@ gh workflow run check.yml
 - `✅ SLT usage alerts running` on Telegram,
 - the healthchecks.io check turn green ("up").
 
-From now on it runs by itself every hour at about :06 (Sri Lanka time). The very first
-automatic run can take an hour or two to start after setup (to be confirmed after the first
-week).
+Next, make it run by itself every hour (Step 9).
+
+### Step 9: Turn on the hourly timer
+
+GitHub has its own timer (set to :06 past each hour), but GitHub doesn't promise to use it: for
+this project it never started. So a free outside service,
+[cron-job.org](https://cron-job.org), presses the **Run workflow** button for you every hour. It
+needs a GitHub token: a key that can only start this one workflow.
+
+**Make the token (fine-grained, not classic).** A classic token would open every repository you
+own; a fine-grained one opens only this one, and only the Run button.
+
+1. Open <https://github.com/settings/personal-access-tokens/new>.
+2. **Token name** `cron-job.org SLT check`; **Expiration** 1 year (put a renewal reminder in
+   your calendar).
+3. **Repository access**: **Only select repositories** → `slt-usage-alert`.
+4. **Permissions** → **Repository permissions** → **Actions**: **Read and write** (on the newer
+   page: **+ Add permissions** → tick **Actions** → **Read and write**). Not "Workflows": that one
+   edits workflow files and isn't needed. GitHub adds **Metadata: Read-only** by itself.
+5. **Generate token** and copy it (it starts with `github_pat_` and is shown only once).
+
+Paste the token only into cron-job.org: never into a chat, a file or this repository.
+
+**Set up the timer.**
+
+1. Sign up at [cron-job.org](https://cron-job.org) (free). In your account settings set the
+   **Time zone** to **Asia/Colombo**.
+2. **Cronjobs** → **Create cronjob** → **Import from cURL**. Copy this line into a notepad,
+   replace `PASTE_TOKEN_HERE` with your token, and paste it in:
+
+   ```
+   17 * * * * curl -X POST -H "Accept: application/vnd.github+json" -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "X-GitHub-Api-Version: 2022-11-28" -H "Content-Type: application/json" -H "User-Agent: slt-usage-alert" -d '{"ref":"main"}' https://api.github.com/repos/<you>/slt-usage-alert/actions/workflows/check.yml/dispatches
+   ```
+
+   Use your own GitHub name in place of `<you>`. `17 * * * *` means minute 17 of every hour
+   (Sri Lanka time, because of the time zone).
+3. Check the imported job: **POST**, five headers, body `{"ref":"main"}`, schedule minute 17.
+   Turn on **notify me when execution fails**.
+4. Click **Test run**.
+
+✅ **You should see** `204 No Content` (204 means "accepted"; GitHub sends no text back), and a
+new green **check** run on the Actions page a few seconds later. Then **Save** the job.
+
+If the test run shows something else:
+
+| Test run shows | It means | Do this |
+| --- | --- | --- |
+| `401` | The token is wrong or deleted | Copy it again: `Bearer`, one space, the whole token |
+| `403` | The token can't press Run | Token → **Actions: Read and write**, repository `slt-usage-alert` |
+| `404` | Wrong address | Check your GitHub name and `check.yml` in the URL |
+| `422` | Wrong body | The body must be exactly `{"ref":"main"}` |
+
+From now on it runs by itself every hour at :17 (Sri Lanka time). Runs it starts look like
+ones you started by hand on the Actions page; that's normal.
 
 ### You're done
 
@@ -246,6 +298,7 @@ week).
 - [ ] Step 5–6: six secrets and one variable on GitHub
 - [ ] Step 7: failure emails on
 - [ ] Step 8: the set-up message arrived on Telegram
+- [ ] Step 9: cron-job.org's test run shows `204` and saves
 
 Tomorrow after 07:00 you'll get your first morning summary.
 
@@ -315,7 +368,7 @@ the `✅ SLT usage alerts running` message again. That's harmless.
 ```mermaid
 flowchart LR
     P1["A run crashes<br/>(red ❌ on GitHub)"] --> E1["📧 GitHub email<br/>within minutes"]
-    P2["GitHub stops running it"] --> E2["🚨 healthchecks.io alert<br/>after about 2 hours"]
+    P2["The hourly timer stops"] --> E2["🚨 healthchecks.io alert<br/>after about 2 hours"]
     P3["Can't log in to MySLT"] --> E2
     P3 --> E3["⚠️ Telegram health alert<br/>after 24 hours"]
 ```
@@ -330,20 +383,24 @@ failure email goes to your GitHub email address (to be confirmed after the first
 | `⚠️ Can't read SLT usage … login rejected` | Your MySLT password changed, or MySLT changed its client code | Update the `SLT_PASSWORD` secret. If that wasn't it, find `SLT_CLIENT_ID` again (Step 2) and update the variable |
 | `⚠️ Can't read SLT usage … MySLT gateway error` or `timeout` | MySLT itself is down | Nothing. It fixes itself when MySLT is back |
 | `⚠️ Can't read add-on details` | Only the add-ons list can't be read | Nothing. Main and Extra GB warnings keep working |
-| healthchecks.io says the check is **down** | No good read for about 2 hours | Open **Actions**: no recent runs → `gh workflow enable check.yml`; red runs → open the log |
+| healthchecks.io says the check is **down** | No good read for about 2 hours | Open **Actions**: no recent runs → check the job's history on cron-job.org (`401`: the token expired, make a new one, Step 9) and `gh workflow enable check.yml`; red runs → open the log |
 | A red ❌ run and a GitHub email | The run crashed: a settings mistake (`Config error`), Telegram failing, or a bug | `gh run view <run id> --log-failed` shows why |
 | `Missing required environment variables: …` in a log | A secret or the variable is missing on GitHub | Add the names it lists (Step 5) |
 | `Ping failed: InvalidURL` in a log | `HEALTHCHECK_URL` isn't a full `https://…` address | Set the secret again with the whole Ping URL (Step 6) |
 | A second `✅ SLT usage alerts running` message | The saved notes were lost (cache emptied) | Nothing. It starts fresh, without a burst of warnings |
-| No automatic runs, only the ones you started | GitHub hasn't started the hourly timer yet | Wait an hour or two. Still nothing? `gh workflow disable check.yml`, then `gh workflow enable check.yml` |
+| No runs at :17 | cron-job.org isn't pressing the button | Open the job on cron-job.org: is it on? Its history shows GitHub's answer; fix it with the Step 9 table |
 
 ## Costs and limits
 
 - **GitHub:** free for private repositories up to about 2,000 minutes a month. This uses about
   720 (one short run an hour; each run counts as at least 1 minute) (to be confirmed after the
   first week). Check under **Settings** → **Billing**.
-- **Timing:** GitHub sometimes starts the hourly run late, or skips one when it's busy. The app
-  copes: "after 07:00" means the first check at or after 07:00.
+- **Timing:** cron-job.org starts runs on the minute. GitHub's own timer (:06) is kept as a
+  backup; if it ever starts working, the extra runs are harmless (they never overlap, and the
+  notes stop repeat messages) but use about twice the minutes, still under the free 2,000. A run
+  that starts late is fine: "after 07:00" means the first check at or after 07:00.
+- **cron-job.org:** free. The token expires after a year: make a new one (Step 9) and paste it
+  into the job's `Authorization` header before then.
 - **Cache:** notes unused for 7 days are deleted. Hourly runs keep them in use.
 - **healthchecks.io:** the free plan (20 checks) is plenty; this uses one.
 - **MySLT:** checks your own account at most once an hour, with a few retries if it's busy.

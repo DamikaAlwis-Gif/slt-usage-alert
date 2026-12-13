@@ -17,6 +17,8 @@ Specs live in `specs/` (`mission.md`, `architecture.md`, `tech-stack.md`, `messa
 ## Secrets
 - Secrets live only in `.env` (local, git-ignored) and GitHub Secrets; never in the repo,
   commits, test fixtures or printed output.
+- One exception: the hourly timer's GitHub token (fine-grained, this repo only, Actions: Read and
+  write) lives only in cron-job.org.
 - Fixtures from real SLT replies are captured with `python -m slt_alert.main --dump …`
   (masked) and checked by `tests/test_fixtures.py`. Never ask for raw browser requests.
 

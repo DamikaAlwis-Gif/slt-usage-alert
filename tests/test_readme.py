@@ -58,6 +58,15 @@ def test_three_mermaid_diagrams():
     r"hc-ping\.com/[0-9a-f]{8}-",   # a real healthchecks.io UUID
     r"bot\d+:[A-Za-z0-9_-]{20,}",   # a real Telegram bot token
     r"\b94\d{9}\b",                 # a real subscriber number
+    r"github_pat_[A-Za-z0-9_]{20,}",  # a real GitHub token
 ])
 def test_no_secret_looking_value(pattern):
     assert not re.search(pattern, README)
+
+
+def test_outside_timer_setup():
+    """cron-job.org presses "Run workflow" hourly; GitHub's own timer never started."""
+    assert "cron-job.org" in README
+    assert "/actions/workflows/check.yml/dispatches" in README
+    assert "Read and write" in README
+    assert "17 * * * *" in README
